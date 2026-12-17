@@ -1,0 +1,12 @@
+data/
+songs/
+generated/
+*.osz
+*.mp3
+*.ogg
+
+.venv/
+__pycache__/
+*.egg-info/
+.ipynb_checkpoints/
+.pytest_cache/

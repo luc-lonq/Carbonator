@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aim-mapper"
+version = "0.10"
+description = "Generate osu! aim maps from a song"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["numpy", "pandas", "torch"]
+
+[project.optional-dependencies]
+train = ["scipy", "matplotlib", "nbconvert", "ipykernel"]
+dev = ["pytest", "scikit-learn", "scipy"]
+
+[project.scripts]
+aim-mapper = "aim_mapper.generate:main"
+
+[tool.setuptools]
+packages = ["aim_mapper"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
