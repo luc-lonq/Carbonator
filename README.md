@@ -1,4 +1,4 @@
-# aim-mapper
+# Carbonator
 
 Generate osu!standard **aim maps** (big jumps, cross screen) from a song and nothing else.
 
