@@ -19,7 +19,7 @@ dev = ["aim-mapper[api]", "pytest", "httpx", "scikit-learn", "scipy"]
 aim-mapper = "aim_mapper.generate:main"
 
 [tool.setuptools]
-packages = ["aim_mapper"]
+packages = ["aim_mapper", "aim_mapper.api"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

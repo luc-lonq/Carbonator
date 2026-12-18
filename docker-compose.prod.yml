@@ -1,6 +1,10 @@
 services:
   api:
     build: .
+    environment:
+      OSU_CLIENT_ID: ${OSU_CLIENT_ID}
+      OSU_CLIENT_SECRET: ${OSU_CLIENT_SECRET}
+      OSU_REDIRECT_URI: ${OSU_REDIRECT_URI}
     volumes:
       - storage:/app/storage
     restart: unless-stopped

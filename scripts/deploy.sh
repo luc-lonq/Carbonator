@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Runs on the server, piped over SSH by the deploy job of ci.yml.
-# Needs APP_DIR (the server's clone), SHA (the tested commit) and WEB_PORT (the port the server's Caddy proxies to).
+# Needs APP_DIR (the server's clone), SHA (the tested commit), WEB_PORT (the port the server's Caddy proxies to)
+# and the osu! OAuth application: OSU_CLIENT_ID, OSU_CLIENT_SECRET, OSU_REDIRECT_URI. ci.yml exports them first.
 set -euo pipefail
 
 {
 cd "$APP_DIR"
-export WEB_PORT
 COMPOSE="docker compose -f docker-compose.prod.yml"
 
 echo "== Back up the database"

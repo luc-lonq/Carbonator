@@ -1,45 +1,26 @@
-"""Web API: generate maps from an uploaded song, list them, download them.
-
-uvicorn aim_mapper.api:app --reload
-
-The .osz files and the SQLite base go to storage/ (or $AIM_MAPPER_STORAGE).
-"""
+"""Generate maps from an uploaded song, list the maps, download one."""
 import json
-import os
+import random
 import re
-import sqlite3
 import subprocess
+import threading
 import uuid
 import zipfile
-from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 
-from . import ROOT
-from .generate import make_map
-from .osu_file import section
+from ..generate import make_map
+from ..osu_file import section
+from .auth import current_user
+from .db import MAPS, db, now, storage
 
 MAX_BYTES = 20 * 1024 * 1024
-SCHEMA = """CREATE TABLE IF NOT EXISTS maps (
-    id INTEGER PRIMARY KEY, title TEXT NOT NULL, artist TEXT NOT NULL, created_at TEXT NOT NULL,
-    settings TEXT NOT NULL, notes INTEGER NOT NULL, summary TEXT NOT NULL, osz_path TEXT NOT NULL)"""
+MAX_VERSIONS = 5
+GENERATING = threading.Lock()
 
-app = FastAPI(title="aim-mapper")
-
-
-def storage():
-    path = Path(os.environ.get("AIM_MAPPER_STORAGE", ROOT / "storage"))
-    path.mkdir(parents=True, exist_ok=True)
-    return path
-
-
-def db():
-    con = sqlite3.connect(storage() / "maps.db")
-    con.row_factory = sqlite3.Row
-    con.execute(SCHEMA)
-    return con
+router = APIRouter(prefix="/api/maps")
 
 
 def one_line(name, value):
@@ -66,8 +47,8 @@ def to_json(row):
     return {**dict(row), "settings": json.loads(row["settings"])}
 
 
-@app.post("/api/maps", status_code=201)
-def create_map(
+@router.post("", status_code=201)
+def create_maps(
     song: UploadFile = File(...),
     title: str = Form(...),
     artist: str = Form(...),
@@ -81,7 +62,9 @@ def create_map(
     bpm: float | None = Form(None, ge=30, le=600),
     offset: float | None = Form(None),
     triplets: bool | None = Form(None),
-    seed: int = Form(0, ge=0),
+    seed: int | None = Form(None, ge=0),
+    versions: int = Form(4, ge=1, le=MAX_VERSIONS),
+    user=Depends(current_user),
 ):
     title, artist = one_line("title", title), one_line("artist", artist)
     suffix = Path(song.filename or "").suffix.lower()
@@ -94,39 +77,52 @@ def create_map(
         raise HTTPException(422, "offset goes with bpm")
     settings = {k: v for k, v in dict(density=density, sliders=sliders, bursts=bursts, combos=combos, jumps=jumps, contrast=contrast,
                                       cross_screen=cross_screen, bpm=bpm, offset=offset, triplets=triplets).items() if v is not None}
+    # a given seed gives the first map, and the next seeds the others; otherwise they are random
+    seeds = [seed + i for i in range(versions)] if seed is not None else random.sample(range(1_000_000), versions)
     try:
-        text, summary = make_map(data, "audio" + suffix, title, (density, sliders, bursts, combos), jumps, contrast, cross_screen,
-                                 bpm, offset, triplets, seed, artist=artist)
+        with GENERATING:
+            made = [(s, *make_map(data, "audio" + suffix, title, (density, sliders, bursts, combos), jumps, contrast, cross_screen,
+                                  bpm, offset, triplets, s, artist=artist)) for s in seeds]
     except subprocess.CalledProcessError:
         raise HTTPException(415, "ffmpeg could not read this song")
-    # a random name: osu! replaces a map whose .osz has the same name
-    key = uuid.uuid4().hex
-    osz = storage() / f"{key}.osz"
-    with zipfile.ZipFile(osz, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr(file_name(f"{artist} - {title} (Carbonator) [Extreme].osu"), text)
-        z.writestr("audio" + suffix, data)
+    written, generation = [], uuid.uuid4().hex   # the maps of one generation are shown together
     try:
         with db() as con:
-            row_id = con.execute("INSERT INTO maps (title, artist, created_at, settings, notes, summary, osz_path) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                                 (title, artist, datetime.now(timezone.utc).isoformat(timespec="seconds"), json.dumps({**settings, "seed": seed}),
-                                  len(section(text, "HitObjects")), summary, osz.name)).lastrowid
-            return to_json(con.execute("SELECT * FROM maps WHERE id = ?", (row_id,)).fetchone())
-    except Exception:
-        osz.unlink()
+            ids = []
+            for s, text, summary in made:
+                # a random name: osu! replaces a map whose .osz has the same name
+                osz = storage() / f"{uuid.uuid4().hex}.osz"
+                written.append(osz)
+                with zipfile.ZipFile(osz, "w", zipfile.ZIP_DEFLATED) as z:
+                    z.writestr(file_name(f"{artist} - {title} (Carbonator) [Extreme].osu"), text)
+                    z.writestr("audio" + suffix, data)
+                ids.append(con.execute("INSERT INTO maps (title, artist, created_at, settings, notes, summary, osz_path, user_id, generation) "
+                                       "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                       (title, artist, now(), json.dumps({**settings, "seed": s}), len(section(text, "HitObjects")), summary,
+                                        osz.name, user["id"], generation)).lastrowid)
+            return [to_json(con.execute(f"{MAPS} WHERE maps.id = ?", (i,)).fetchone()) for i in ids]
+    except Exception:   # all the maps or none: the base is rolled back, the files removed
+        for osz in written:
+            osz.unlink(missing_ok=True)
         raise
 
 
-@app.get("/api/maps")
+@router.get("")
 def list_maps():
     with db() as con:
-        return [to_json(r) for r in con.execute("SELECT * FROM maps ORDER BY id DESC")]
+        return [to_json(r) for r in con.execute(f"{MAPS} ORDER BY maps.id DESC")]
 
 
-@app.get("/api/maps/{map_id}/osz")
-def download(map_id: int):
+def find_map(map_id):
     with db() as con:
         row = con.execute("SELECT * FROM maps WHERE id = ?", (map_id,)).fetchone()
     if row is None:
         raise HTTPException(404, "no such map")
+    return row
+
+
+@router.get("/{map_id}/osz")
+def download(map_id: int):
+    row = find_map(map_id)
     return FileResponse(storage() / row["osz_path"], media_type="application/x-osu-beatmap-archive",
                         filename=file_name(f"{row['artist']} - {row['title']} [{row['osz_path'][:8]}].osz"))

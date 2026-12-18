@@ -2,6 +2,10 @@ services:
   api:
     build: .
     command: uvicorn aim_mapper.api:app --host 0.0.0.0 --port 8000 --reload
+    environment:
+      OSU_CLIENT_ID: ${OSU_CLIENT_ID:-}
+      OSU_CLIENT_SECRET: ${OSU_CLIENT_SECRET:-}
+      OSU_REDIRECT_URI: ${OSU_REDIRECT_URI:-}
     volumes:
       - storage:/app/storage
       - ./aim_mapper:/app/aim_mapper
