@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from aim_mapper.api import app, auth, maps
+from aim_mapper.api.preview import preview
 from tests.test_generate import beat_wav
 
 
@@ -87,6 +88,10 @@ def test_generate_list_download(player):
             osu_texts.add(z.read(z.namelist()[0]))
     assert len(osu_texts) == 4 and len({m["osz_path"] for m in made}) == 4   # 4 different maps, never two .osz of the same name
     m = made[0]
+    # the preview draws every note, and plays the song of the .osz
+    assert len(client.get(f"/api/maps/{m['id']}/preview").json()["objects"]) == m["notes"]
+    a = client.get(f"/api/maps/{m['id']}/audio")
+    assert a.content == ogg and a.headers["content-type"] == "audio/ogg"
     assert m["notes"] > 50 and m["summary"].startswith("BPM: 180.0") and (m["user_id"], m["username"]) == (7, "Player")
     d = client.get(f"/api/maps/{m['id']}/osz")
     assert d.status_code == 200 and "Some%20Band%20-%20%C3%9Cn%C3%AFcode%20title" in d.headers["content-disposition"]
@@ -109,6 +114,31 @@ def test_random_seeds(player, monkeypatch):
     first, second = (post(player).json() for _ in range(2))
     assert [m["settings"]["seed"] for m in first + second] == seeds
     assert len(set(seeds[:4])) == 4 and seeds[:4] != seeds[4:]
+    # the maps of one generation are shown together
+    assert len({m["generation"] for m in first}) == 1 and first[0]["generation"] != second[0]["generation"]
+
+
+def test_preview():
+    """Times, combos and paths, the end of sliders from the timing points."""
+    text = """[Difficulty]
+CircleSize:4
+ApproachRate:10
+SliderMultiplier:1
+
+[TimingPoints]
+0,500,4,2,0,60,1,0
+2000,-50,4,2,0,60,0,0
+
+[HitObjects]
+100,100,1000,5,0,0:0:0:0:
+200,100,1500,2,0,L|300:100,1,100
+200,200,2500,6,0,L|200:300,2,100
+"""
+    p = preview(text)
+    assert (p["preempt"], round(p["radius"], 2)) == (450, 36.48)
+    o = p["objects"]
+    assert [(x["t"], x["end"], x["combo"], x["number"], x["slides"]) for x in o] == [(1000, 1000, 1, 1, 1), (1500, 2000, 1, 2, 1), (2500, 3000, 2, 1, 2)]
+    assert o[0]["path"] == [[100, 100]] and o[1]["path"][0] == [200, 100] and o[1]["path"][-1] == [300, 100] and o[2]["path"][-1] == [200, 300]
 
 
 def test_versions(player, monkeypatch):
@@ -142,4 +172,5 @@ def test_rejects_bad_input(client, monkeypatch):
     assert post(client, name="song.mp3", data=b"OggS").status_code == 415
     assert post(client, data=b"OggS" + bytes(100)).status_code == 413
     assert post(client, name="song.mp3", data=b"ID3 not really an mp3").status_code == 415   # ffmpeg cannot read it
-    assert client.get("/api/maps").json() == [] and client.get("/api/maps/1/osz").status_code == 404
+    assert client.get("/api/maps").json() == []
+    assert client.get("/api/maps/1/osz").status_code == client.get("/api/maps/1/preview").status_code == client.get("/api/maps/1/audio").status_code == 404

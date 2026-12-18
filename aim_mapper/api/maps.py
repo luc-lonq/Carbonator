@@ -17,7 +17,7 @@ from .auth import current_user
 from .db import MAPS, db, now, storage
 
 MAX_BYTES = 20 * 1024 * 1024
-MAX_VERSIONS = 10
+MAX_VERSIONS = 5
 GENERATING = threading.Lock()
 
 router = APIRouter(prefix="/api/maps")
@@ -85,7 +85,7 @@ def create_maps(
                                   bpm, offset, triplets, s, artist=artist)) for s in seeds]
     except subprocess.CalledProcessError:
         raise HTTPException(415, "ffmpeg could not read this song")
-    written = []
+    written, generation = [], uuid.uuid4().hex   # the maps of one generation are shown together
     try:
         with db() as con:
             ids = []
@@ -96,9 +96,10 @@ def create_maps(
                 with zipfile.ZipFile(osz, "w", zipfile.ZIP_DEFLATED) as z:
                     z.writestr(file_name(f"{artist} - {title} (Carbonator) [Extreme].osu"), text)
                     z.writestr("audio" + suffix, data)
-                ids.append(con.execute("INSERT INTO maps (title, artist, created_at, settings, notes, summary, osz_path, user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                ids.append(con.execute("INSERT INTO maps (title, artist, created_at, settings, notes, summary, osz_path, user_id, generation) "
+                                       "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                                        (title, artist, now(), json.dumps({**settings, "seed": s}), len(section(text, "HitObjects")), summary,
-                                        osz.name, user["id"])).lastrowid)
+                                        osz.name, user["id"], generation)).lastrowid)
             return [to_json(con.execute(f"{MAPS} WHERE maps.id = ?", (i,)).fetchone()) for i in ids]
     except Exception:   # all the maps or none: the base is rolled back, the files removed
         for osz in written:
@@ -112,11 +113,16 @@ def list_maps():
         return [to_json(r) for r in con.execute(f"{MAPS} ORDER BY maps.id DESC")]
 
 
-@router.get("/{map_id}/osz")
-def download(map_id: int):
+def find_map(map_id):
     with db() as con:
         row = con.execute("SELECT * FROM maps WHERE id = ?", (map_id,)).fetchone()
     if row is None:
         raise HTTPException(404, "no such map")
+    return row
+
+
+@router.get("/{map_id}/osz")
+def download(map_id: int):
+    row = find_map(map_id)
     return FileResponse(storage() / row["osz_path"], media_type="application/x-osu-beatmap-archive",
                         filename=file_name(f"{row['artist']} - {row['title']} [{row['osz_path'][:8]}].osz"))

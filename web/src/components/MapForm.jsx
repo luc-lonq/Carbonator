@@ -9,7 +9,7 @@ function errorText(body) {
   return "something went wrong";
 }
 
-export default function MapForm({ onCreated }) {
+export default function MapForm({ onCreated, onPreview }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [made, setMade] = useState([]);
@@ -67,7 +67,10 @@ export default function MapForm({ onCreated }) {
         <div role="status" className="alert alert-success">
           {/* one child: the alert lays its children out side by side */}
           <div className="w-full space-y-2">
-            <p>{made[0].artist} - {made[0].title}: {made.length} maps.</p>
+            <div className="flex items-center justify-between gap-4">
+              <p>{made[0].artist} - {made[0].title}: {made.length} maps.</p>
+              <button type="button" className="btn btn-sm" onClick={() => onPreview(made)}>Preview them together</button>
+            </div>
             {made.map((m) => (
               <div key={m.id} className="flex items-center justify-between gap-4">
                 <span>Seed {m.settings.seed}: {m.notes} notes</span>

@@ -12,7 +12,7 @@ CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user_id INTEGER NOT
 CREATE TABLE IF NOT EXISTS maps (
     id INTEGER PRIMARY KEY, title TEXT NOT NULL, artist TEXT NOT NULL, created_at TEXT NOT NULL,
     settings TEXT NOT NULL, notes INTEGER NOT NULL, summary TEXT NOT NULL, osz_path TEXT NOT NULL,
-    user_id INTEGER REFERENCES users(id));
+    user_id INTEGER REFERENCES users(id), generation TEXT);
 """
 MAPS = "SELECT maps.*, users.username FROM maps LEFT JOIN users ON users.id = maps.user_id"
 
@@ -27,9 +27,11 @@ def db():
     con = sqlite3.connect(storage() / "maps.db")
     con.row_factory = sqlite3.Row
     con.executescript(SCHEMA)
-    # bases made before the osu! login: their maps have no user
-    if "user_id" not in {r["name"] for r in con.execute("PRAGMA table_info(maps)")}:
-        con.execute("ALTER TABLE maps ADD COLUMN user_id INTEGER REFERENCES users(id)")
+    # columns added since the first version: the maps made before have none (no user, generated alone)
+    columns = {r["name"] for r in con.execute("PRAGMA table_info(maps)")}
+    for name, kind in (("user_id", "INTEGER REFERENCES users(id)"), ("generation", "TEXT")):
+        if name not in columns:
+            con.execute(f"ALTER TABLE maps ADD COLUMN {name} {kind}")
     return con
 
 
