@@ -1,0 +1,17 @@
+services:
+  api:
+    build: .
+    volumes:
+      - storage:/app/storage
+    restart: unless-stopped
+
+  web:
+    build: web
+    ports:
+      - "8080:80"
+    depends_on:
+      - api
+    restart: unless-stopped
+
+volumes:
+  storage:

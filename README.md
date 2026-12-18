@@ -36,6 +36,43 @@ By default, every setting follows the maps of the dataset at a similar BPM (± 2
 | `--triplets`, `--no-triplets` | when 1/3 rhythms are not detected properly |
 | `--seed 1` | change the seed to get another version of the map |
 
+## Web app
+
+A FastAPI backend (`aim_mapper/api.py`) and a React + daisyUI front (`web/`): upload an mp3 or ogg, give a title and an artist, optionally the same settings as the CLI, then download the `.osz`. Every map is kept: the `.osz` files and a SQLite base (`maps.db`) go to `storage/`.
+
+### Development
+
+In containers, with hot reload of `aim_mapper/` and `web/src/`:
+
+```bash
+docker compose up --build
+```
+
+The front is on http://localhost:5173, the API on http://localhost:8000 (docs at `/docs`).
+
+### Production
+
+```bash
+docker compose -f docker-compose.prod.yml up -d --build
+```
+
+The app is on http://localhost:8080. nginx serves the front and passes `/api` to the API container. The API image uses the CPU build of PyTorch.
+
+Dev and prod share the `storage` Docker volume, so maps survive restarts and rebuilds (`down -v` deletes them). They also share the same containers: starting one stops the other.
+
+Without Docker (needs ffmpeg and Node), in two terminals:
+
+```bash
+pip install -e ".[api,dev]"
+uvicorn aim_mapper.api:app --reload
+```
+
+```bash
+cd web && npm install && npm run dev
+```
+
+Here maps go to `storage/` in the project (or `$AIM_MAPPER_STORAGE`).
+
 ## How it works
 
 ```
