@@ -69,22 +69,33 @@ function circle(ctx, [x, y], r, fill, stroke, width = 3) {
   }
 }
 
-function drawObject(ctx, o, now, { preempt, radius: r }) {
+function drawObject(ctx, layer, o, now, { preempt, radius: r }) {
   const color = COLORS[(o.combo - 1) % COLORS.length];
   const appear = o.t - preempt;
-  ctx.globalAlpha = now < o.t ? Math.min(1, (now - appear) / Math.min(400, preempt)) : Math.max(0, 1 - (now - o.end) / FADE_OUT);
+  // between 0 and 1: the canvas ignores any other value, and would keep the alpha of the object drawn before
+  const alpha = now < o.t ? (now - appear) / Math.min(400, preempt) : 1 - (now - o.end) / FADE_OUT;
+  ctx.globalAlpha = Math.min(1, Math.max(0, alpha));
   if (o.path.length > 1) {
-    // the body: a white border around a dark track
-    ctx.lineCap = ctx.lineJoin = "round";
-    ctx.beginPath();
-    o.path.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
-    ctx.strokeStyle = "#ffffff";
-    ctx.lineWidth = 2 * r;
-    ctx.stroke();
-    ctx.strokeStyle = "#1d232a";
-    ctx.lineWidth = 2 * r - 6;
-    ctx.stroke();
-    circle(ctx, o.path.at(-1), r - 3, null, color, 3);
+    // the body, a white border around a dark track, drawn opaque on its own layer then faded as one:
+    // faded stroke by stroke, the white under the track would show through and turn it grey
+    const g = layer.getContext("2d");
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, layer.width, layer.height);
+    g.setTransform(ctx.getTransform());
+    g.lineCap = g.lineJoin = "round";
+    g.beginPath();
+    o.path.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+    g.strokeStyle = "#ffffff";
+    g.lineWidth = 2 * r;
+    g.stroke();
+    g.strokeStyle = "#1d232a";
+    g.lineWidth = 2 * r - 6;
+    g.stroke();
+    circle(g, o.path.at(-1), r - 3, null, color, 3);
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(layer, 0, 0);
+    ctx.restore();
   }
   if (now < o.t) {
     circle(ctx, o.path[0], r - 1.5, color, "#ffffff");
@@ -133,6 +144,8 @@ export default function Playfield({ preview, audioRef, width }) {
     // as many canvas pixels as screen pixels: sharp at any size
     const scale = canvas.current.width / WIDTH;
     let frame, area, areaFor; // the strain graph, built once the song's duration is known
+    const layer = document.createElement("canvas"); // where slider bodies are drawn before being faded
+    [layer.width, layer.height] = [canvas.current.width, canvas.current.height];
     const draw = () => {
       const now = (audioRef.current?.currentTime ?? 0) * 1000;
       // cleared in real pixels: the canvas is rounded to whole pixels, the scale is not
@@ -151,7 +164,7 @@ export default function Playfield({ preview, audioRef, width }) {
       ctx.translate(LEFT, TOP);
       // the earliest objects on top, as in osu!
       const visible = preview.objects.filter((o) => o.t - preview.preempt <= now && now <= o.end + FADE_OUT);
-      for (const o of visible.reverse()) drawObject(ctx, o, now, preview);
+      for (const o of visible.reverse()) drawObject(ctx, layer, o, now, preview);
       if (preview.objects.length) drawCursor(ctx, preview.objects, now, preview.radius);
       frame = requestAnimationFrame(draw);
     };

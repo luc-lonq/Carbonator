@@ -3,6 +3,7 @@ import Playfield, { RATIO } from "./Playfield.jsx";
 import { starsText } from "./MapList";
 
 const GAP = 12; // px between tiles
+const LOUDEST = 0.2;
 const RATES = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2]; // playback speeds
 
 function clock(seconds) {
@@ -36,7 +37,7 @@ export default function Viewer({ maps, onClose }) {
   const [zoomed, setZoomed] = useState(null); // the id of the map shown alone, if any
   const [rate, setRate] = useState(RATES.indexOf(1));
   // low by default, and kept from one preview to the next
-  const [volume, setVolume] = useState(() => Number(localStorage.getItem("volume") ?? 0.2));
+  const [volume, setVolume] = useState(() => Number(localStorage.getItem("previewVolume") ?? 0.5));
 
   useEffect(() => {
     let url;
@@ -68,8 +69,8 @@ export default function Viewer({ maps, onClose }) {
   }, [rate, song]);
 
   useEffect(() => {
-    if (audio.current) audio.current.volume = volume;
-    localStorage.setItem("volume", volume);
+    if (audio.current) audio.current.volume = volume * LOUDEST;
+    localStorage.setItem("previewVolume", volume);
   }, [volume, song]);
 
   useEffect(() => {
