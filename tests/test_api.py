@@ -94,7 +94,12 @@ def test_generate_list_download(player):
     assert len(osu_texts) == 4 and len({m["osz_path"] for m in made}) == 4   # 4 different maps, never two .osz of the same name
     m = made[0]
     # the preview draws every note, and plays the song of the .osz
-    assert len(client.get(f"/api/maps/{m['id']}/preview").json()["objects"]) == m["notes"]
+    p = client.get(f"/api/maps/{m['id']}/preview").json()
+    assert len(p["objects"]) == m["notes"]
+    # the strain graph covers the map, from its second object to its end, in sections of 400 ms
+    s = p["strains"]
+    assert s["section"] == 400 and s["start"] <= p["objects"][1]["t"] < s["start"] + 400
+    assert s["start"] + len(s["values"]) * 400 >= p["objects"][-1]["end"] and max(s["values"]) > 0
     assert all(x["stars"] > 1 for x in made)   # the star rating is stored with the map
     a = client.get(f"/api/maps/{m['id']}/audio")
     assert a.content == ogg and a.headers["content-type"] == "audio/ogg"

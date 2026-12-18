@@ -5,6 +5,7 @@ const WIDTH = 640, HEIGHT = 480, LEFT = 64, TOP = 48;
 export const RATIO = HEIGHT / WIDTH;
 const COLORS = ["#ff6b6b", "#4dabf7", "#69db7c", "#ffd43b"];
 const FADE_OUT = 150; // ms after its end, an object is gone
+const GRAPH = 120; // height of the strain graph, at the bottom of the canvas
 const TRAIL_MS = 200, TRAIL_POINTS = 26; // how far back the cursor trail goes, and in how many points
 
 // Where the slider ball is at progress p (0 at the head, 1 at the far end, 2 back to the head...).
@@ -102,6 +103,28 @@ function drawObject(ctx, o, now, { preempt, radius: r }) {
   }
 }
 
+// The strain graph as an area over the whole width of the canvas, the song going from left to right.
+function strainArea({ start, section, values }, duration) {
+  const top = Math.max(...values) || 1, area = new Path2D();
+  area.moveTo(0, HEIGHT);
+  values.forEach((v, i) => area.lineTo(((start + (i + 0.5) * section) / duration) * WIDTH, HEIGHT - (v / top) * GRAPH));
+  area.lineTo(WIDTH, HEIGHT);
+  return area;
+}
+
+// Behind the map: dim, and a little brighter for the part already played.
+function drawStrains(ctx, area, now, duration) {
+  ctx.fillStyle = "#ffffff0d";
+  ctx.fill(area);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, (now / duration) * WIDTH, HEIGHT);
+  ctx.clip();
+  ctx.fillStyle = "#ffffff1f";
+  ctx.fill(area);
+  ctx.restore();
+}
+
 // One map, drawn at the time of the shared audio element, width px wide.
 export default function Playfield({ preview, audioRef, width }) {
   const canvas = useRef(null);
@@ -109,7 +132,7 @@ export default function Playfield({ preview, audioRef, width }) {
     const ctx = canvas.current.getContext("2d");
     // as many canvas pixels as screen pixels: sharp at any size
     const scale = canvas.current.width / WIDTH;
-    let frame;
+    let frame, area, areaFor; // the strain graph, built once the song's duration is known
     const draw = () => {
       const now = (audioRef.current?.currentTime ?? 0) * 1000;
       // cleared in real pixels: the canvas is rounded to whole pixels, the scale is not
@@ -117,6 +140,11 @@ export default function Playfield({ preview, audioRef, width }) {
       ctx.globalAlpha = 1;
       ctx.clearRect(0, 0, canvas.current.width, canvas.current.height);
       ctx.setTransform(scale, 0, 0, scale, 0, 0);
+      const duration = (audioRef.current?.duration ?? NaN) * 1000;
+      if (preview.strains?.values.length && duration > 0) {
+        if (areaFor !== duration) [area, areaFor] = [strainArea(preview.strains, duration), duration];
+        drawStrains(ctx, area, now, duration);
+      }
       ctx.strokeStyle = "#ffffff22";
       ctx.lineWidth = 1;
       ctx.strokeRect(LEFT, TOP, 512, 384);
