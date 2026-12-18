@@ -1,12 +1,20 @@
-function settingsText(settings) {
-  return Object.entries(settings)
+// The settings chosen for a generation; the seed is shown per map.
+function settingsText({ seed, ...settings }) {
+  const text = Object.entries(settings)
     .map(([k, v]) => `${k} ${v === true ? "yes" : v === false ? "no" : v}`)
     .join(", ");
+  return text || "auto";
 }
 
-// The maps generated with m, m included, in the order they were made.
-function generationOf(maps, m) {
-  return maps.filter((x) => (m.generation ? x.generation === m.generation : x.id === m.id)).sort((a, b) => a.id - b.id);
+// The maps grouped by generation, the latest first; in a generation, in the order they were made.
+// Maps made before generations existed are each alone.
+function generations(maps) {
+  const groups = new Map();
+  for (const m of maps) {
+    const key = m.generation ?? `map ${m.id}`;
+    groups.set(key, [...(groups.get(key) ?? []), m]);
+  }
+  return [...groups.values()].map((g) => g.sort((a, b) => a.id - b.id));
 }
 
 export default function MapList({ maps, error, onPreview }) {
@@ -19,20 +27,32 @@ export default function MapList({ maps, error, onPreview }) {
         <div className="overflow-x-auto">
           <table className="table">
             <thead>
-              <tr><th>Title</th><th>Artist</th><th>By</th><th>Date</th><th>Notes</th><th>Settings</th><th></th></tr>
+              <tr><th>Title</th><th>Artist</th><th>By</th><th>Date</th><th>Settings</th><th>Versions</th><th></th></tr>
             </thead>
             <tbody>
-              {maps.map((m) => (
-                <tr key={m.id}>
-                  <td>{m.title}</td>
-                  <td>{m.artist}</td>
-                  <td>{m.username ?? "-"}</td>
-                  <td>{new Date(m.created_at).toLocaleString()}</td>
-                  <td>{m.notes}</td>
-                  <td className="text-xs">{settingsText(m.settings)}</td>
-                  <td className="flex gap-2">
-                    <button className="btn btn-sm" onClick={() => onPreview(generationOf(maps, m))}>Preview</button>
-                    <a className="btn btn-sm" href={`/api/maps/${m.id}/osz`}>.osz</a>
+              {generations(maps).map((g) => (
+                <tr key={g[0].id}>
+                  <td>{g[0].title}</td>
+                  <td>{g[0].artist}</td>
+                  <td>{g[0].username ?? "-"}</td>
+                  <td>{new Date(g[0].created_at).toLocaleString()}</td>
+                  <td className="text-xs">{settingsText(g[0].settings)}</td>
+                  <td>{g.length}</td>
+                  <td>
+                    <div className="flex gap-2 justify-end">
+                      <button className="btn btn-sm" onClick={() => onPreview(g)}>Preview</button>
+                      {/* the .osz of each version, in a menu: one line per version would take too much room */}
+                      <details className="dropdown dropdown-end">
+                        <summary className="btn btn-sm">.osz</summary>
+                        <ul className="dropdown-content menu bg-base-200 rounded-box z-10 w-52 p-2 shadow">
+                          {g.map((m) => (
+                            <li key={m.id}>
+                              <a href={`/api/maps/${m.id}/osz`}>Seed {m.settings.seed} · {m.notes} notes</a>
+                            </li>
+                          ))}
+                        </ul>
+                      </details>
+                    </div>
                   </td>
                 </tr>
               ))}
