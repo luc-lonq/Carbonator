@@ -72,15 +72,22 @@ def post(client, name="song.ogg", data=b"OggS", **fields):
 
 
 def test_generate_list_download(player):
-    """The real chain: an ogg in, a map stored, listed and downloaded."""
+    """The real chain: an ogg in, 4 maps stored, listed and downloaded."""
     client = player
     ogg = subprocess.run(["ffmpeg", "-v", "error", "-i", "pipe:0", "-f", "ogg", "pipe:1"], input=beat_wav(), capture_output=True, check=True).stdout
     r = post(client, data=ogg, title="Ünïcode title", artist="Some Band", density="0.4", cross_screen="true", seed="1", jumps="")
     assert r.status_code == 201, r.text
-    m = r.json()
-    assert m["settings"] == {"density": 0.4, "cross_screen": True, "seed": 1} and m["notes"] > 50 and m["summary"].startswith("BPM: 180.0")
-    assert (m["user_id"], m["username"]) == (7, "Player")
-    assert client.get("/api/maps").json() == [m]
+    made = r.json()
+    # the given seed gives the first map, the next seeds the others
+    assert [m["settings"] for m in made] == [{"density": 0.4, "cross_screen": True, "seed": s} for s in (1, 2, 3, 4)]
+    assert client.get("/api/maps").json() == made[::-1]
+    osu_texts = set()
+    for m in made:
+        with zipfile.ZipFile(io.BytesIO(client.get(f"/api/maps/{m['id']}/osz").content)) as z:
+            osu_texts.add(z.read(z.namelist()[0]))
+    assert len(osu_texts) == 4 and len({m["osz_path"] for m in made}) == 4   # 4 different maps, never two .osz of the same name
+    m = made[0]
+    assert m["notes"] > 50 and m["summary"].startswith("BPM: 180.0") and (m["user_id"], m["username"]) == (7, "Player")
     d = client.get(f"/api/maps/{m['id']}/osz")
     assert d.status_code == 200 and "Some%20Band%20-%20%C3%9Cn%C3%AFcode%20title" in d.headers["content-disposition"]
     with zipfile.ZipFile(io.BytesIO(d.content)) as z:
@@ -88,8 +95,38 @@ def test_generate_list_download(player):
         text = z.read(z.namelist()[0]).decode()
     for line in ("Title:Ünïcode title", "Artist:Some Band", "Creator:Carbonator", "Version:Extreme", "AudioFilename: audio.ogg"):
         assert f"\n{line}\n" in text
-    # two maps of the same song never share a .osz name
-    assert post(client, data=ogg, title="Ünïcode title", artist="Some Band", seed="1").json()["osz_path"] != m["osz_path"]
+
+
+def fake_make_map(monkeypatch):
+    """make_map without the models; returns the seeds it was given."""
+    seeds = []
+    monkeypatch.setattr(maps, "make_map", lambda *a, artist: seeds.append(a[10]) or ("[HitObjects]\n256,192,1000,1,0\n", "summary"))
+    return seeds
+
+
+def test_random_seeds(player, monkeypatch):
+    seeds = fake_make_map(monkeypatch)
+    first, second = (post(player).json() for _ in range(2))
+    assert [m["settings"]["seed"] for m in first + second] == seeds
+    assert len(set(seeds[:4])) == 4 and seeds[:4] != seeds[4:]
+
+
+def test_versions(player, monkeypatch):
+    seeds = fake_make_map(monkeypatch)
+    assert [m["settings"]["seed"] for m in post(player, versions="2", seed="5").json()] == [5, 6]
+    assert len(post(player, versions="10").json()) == 10
+    assert post(player, versions="0").status_code == post(player, versions="11").status_code == 422
+    assert len(seeds) == 12
+
+
+def test_all_or_nothing(player, monkeypatch, tmp_path):
+    """A failure on the third map stores none of the four."""
+    fake_make_map(monkeypatch)
+    calls = []
+    monkeypatch.setattr(maps, "section", lambda text, name: calls.append(1) or (1 / 0 if len(calls) == 3 else [""]))
+    with pytest.raises(ZeroDivisionError):
+        post(player)
+    assert player.get("/api/maps").json() == [] and list(tmp_path.glob("*.osz")) == []
 
 
 def test_rejects_bad_input(client, monkeypatch):

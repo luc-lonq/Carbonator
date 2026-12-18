@@ -11,7 +11,7 @@ const NUMBERS = [
   ["contrast", "Contrast (px)", "difference between calm and intense passages", 1, 1000, 1],
   ["bpm", "BPM", "if the detected BPM is wrong", 30, 600, "any"],
   ["offset", "Offset (ms)", "time of a first beat, with the BPM", undefined, undefined, "any"],
-  ["seed", "Seed", "change it for another version of the map", 0, undefined, 1],
+  ["seed", "Seed", "random if empty; a seed n gives the maps n, n+1, n+2...", 0, undefined, 1],
 ];
 const CHOICES = [
   ["cross_screen", "Cross screen", "jumps from one edge to the other (yes by default if bpm < 230)"],
@@ -26,7 +26,7 @@ export default function Settings() {
       <div className="collapse-content grid sm:grid-cols-3 gap-x-4">
         {NUMBERS.map(([name, label, help, min, max, step]) => (
           <Field key={name} label={label} help={help}>
-            <input name={name} type="number" min={min} max={max} step={step} placeholder={name === "seed" ? "0" : "auto"}
+            <input name={name} type="number" min={min} max={max} step={step} placeholder={name === "seed" ? "random" : "auto"}
               className="input w-full" disabled={name === "offset" && !bpm}
               onChange={name === "bpm" ? (e) => setBpm(e.target.value) : undefined} />
           </Field>

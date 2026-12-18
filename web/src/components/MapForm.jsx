@@ -12,7 +12,8 @@ function errorText(body) {
 export default function MapForm({ onCreated }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
-  const [last, setLast] = useState(null);
+  const [made, setMade] = useState([]);
+  const [versions, setVersions] = useState(4);
 
   async function submit(e) {
     e.preventDefault();
@@ -20,12 +21,12 @@ export default function MapForm({ onCreated }) {
     for (const [k, v] of [...form]) if (v === "") form.delete(k);
     setBusy(true);
     setError(null);
-    setLast(null);
+    setMade([]);
     try {
       const r = await fetch("/api/maps", { method: "POST", body: form });
       const body = await r.json().catch(() => null);
       if (!r.ok) throw new Error(errorText(body));
-      setLast(body);
+      setMade(body);
       onCreated();
     } catch (err) {
       setError(err.message);
@@ -37,7 +38,7 @@ export default function MapForm({ onCreated }) {
   return (
     <form onSubmit={submit} className="card bg-base-200 card-body">
       <h2 className="card-title">New map</h2>
-      <div className="grid sm:grid-cols-3 gap-x-4">
+      <div className="grid sm:grid-cols-4 gap-x-4">
         <Field label="Song (mp3 or ogg, 20 MB max)">
           <input name="song" type="file" accept=".mp3,.ogg" required className="file-input w-full" />
         </Field>
@@ -47,6 +48,10 @@ export default function MapForm({ onCreated }) {
         <Field label="Artist">
           <input name="artist" required maxLength={200} className="input w-full" />
         </Field>
+        <Field label="Versions (1 to 10)">
+          <input name="versions" type="number" min={1} max={10} step={1} required className="input w-full"
+            value={versions} onChange={(e) => setVersions(e.target.valueAsNumber || "")} />
+        </Field>
       </div>
 
       <Settings />
@@ -54,14 +59,22 @@ export default function MapForm({ onCreated }) {
       <div className="card-actions items-center mt-4">
         <button className="btn btn-primary" disabled={busy}>
           {busy && <span className="loading loading-spinner" />}
-          {busy ? "Generating..." : "Generate"}
+          {busy ? "Generating..." : versions ? `Generate ${versions} ${versions === 1 ? "map" : "maps"}` : "Generate"}
         </button>
       </div>
       {error && <div role="alert" className="alert alert-error">{error}</div>}
-      {last && (
+      {made.length > 0 && (
         <div role="status" className="alert alert-success">
-          <span>{last.artist} - {last.title}: {last.notes} notes.</span>
-          <a className="btn btn-sm" href={`/api/maps/${last.id}/osz`}>Download the .osz</a>
+          {/* one child: the alert lays its children out side by side */}
+          <div className="w-full space-y-2">
+            <p>{made[0].artist} - {made[0].title}: {made.length} maps.</p>
+            {made.map((m) => (
+              <div key={m.id} className="flex items-center justify-between gap-4">
+                <span>Seed {m.settings.seed}: {m.notes} notes</span>
+                <a className="btn btn-sm" href={`/api/maps/${m.id}/osz`}>Download the .osz</a>
+              </div>
+            ))}
+          </div>
         </div>
       )}
     </form>

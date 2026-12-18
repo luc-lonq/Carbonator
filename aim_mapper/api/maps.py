@@ -1,7 +1,9 @@
-"""Generate a map from an uploaded song, list the maps, download one."""
+"""Generate maps from an uploaded song, list the maps, download one."""
 import json
+import random
 import re
 import subprocess
+import threading
 import uuid
 import zipfile
 from pathlib import Path
@@ -15,6 +17,8 @@ from .auth import current_user
 from .db import MAPS, db, now, storage
 
 MAX_BYTES = 20 * 1024 * 1024
+MAX_VERSIONS = 10
+GENERATING = threading.Lock()
 
 router = APIRouter(prefix="/api/maps")
 
@@ -44,7 +48,7 @@ def to_json(row):
 
 
 @router.post("", status_code=201)
-def create_map(
+def create_maps(
     song: UploadFile = File(...),
     title: str = Form(...),
     artist: str = Form(...),
@@ -58,7 +62,8 @@ def create_map(
     bpm: float | None = Form(None, ge=30, le=600),
     offset: float | None = Form(None),
     triplets: bool | None = Form(None),
-    seed: int = Form(0, ge=0),
+    seed: int | None = Form(None, ge=0),
+    versions: int = Form(4, ge=1, le=MAX_VERSIONS),
     user=Depends(current_user),
 ):
     title, artist = one_line("title", title), one_line("artist", artist)
@@ -72,25 +77,32 @@ def create_map(
         raise HTTPException(422, "offset goes with bpm")
     settings = {k: v for k, v in dict(density=density, sliders=sliders, bursts=bursts, combos=combos, jumps=jumps, contrast=contrast,
                                       cross_screen=cross_screen, bpm=bpm, offset=offset, triplets=triplets).items() if v is not None}
+    # a given seed gives the first map, and the next seeds the others; otherwise they are random
+    seeds = [seed + i for i in range(versions)] if seed is not None else random.sample(range(1_000_000), versions)
     try:
-        text, summary = make_map(data, "audio" + suffix, title, (density, sliders, bursts, combos), jumps, contrast, cross_screen,
-                                 bpm, offset, triplets, seed, artist=artist)
+        with GENERATING:
+            made = [(s, *make_map(data, "audio" + suffix, title, (density, sliders, bursts, combos), jumps, contrast, cross_screen,
+                                  bpm, offset, triplets, s, artist=artist)) for s in seeds]
     except subprocess.CalledProcessError:
         raise HTTPException(415, "ffmpeg could not read this song")
-    # a random name: osu! replaces a map whose .osz has the same name
-    key = uuid.uuid4().hex
-    osz = storage() / f"{key}.osz"
-    with zipfile.ZipFile(osz, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr(file_name(f"{artist} - {title} (Carbonator) [Extreme].osu"), text)
-        z.writestr("audio" + suffix, data)
+    written = []
     try:
         with db() as con:
-            row_id = con.execute("INSERT INTO maps (title, artist, created_at, settings, notes, summary, osz_path, user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                                 (title, artist, now(), json.dumps({**settings, "seed": seed}), len(section(text, "HitObjects")), summary, osz.name,
-                                  user["id"])).lastrowid
-            return to_json(con.execute(f"{MAPS} WHERE maps.id = ?", (row_id,)).fetchone())
-    except Exception:
-        osz.unlink()
+            ids = []
+            for s, text, summary in made:
+                # a random name: osu! replaces a map whose .osz has the same name
+                osz = storage() / f"{uuid.uuid4().hex}.osz"
+                written.append(osz)
+                with zipfile.ZipFile(osz, "w", zipfile.ZIP_DEFLATED) as z:
+                    z.writestr(file_name(f"{artist} - {title} (Carbonator) [Extreme].osu"), text)
+                    z.writestr("audio" + suffix, data)
+                ids.append(con.execute("INSERT INTO maps (title, artist, created_at, settings, notes, summary, osz_path, user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                                       (title, artist, now(), json.dumps({**settings, "seed": s}), len(section(text, "HitObjects")), summary,
+                                        osz.name, user["id"])).lastrowid)
+            return [to_json(con.execute(f"{MAPS} WHERE maps.id = ?", (i,)).fetchone()) for i in ids]
+    except Exception:   # all the maps or none: the base is rolled back, the files removed
+        for osz in written:
+            osz.unlink(missing_ok=True)
         raise
 
 
