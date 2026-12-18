@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import Playfield, { RATIO } from "./Playfield.jsx";
+import { starsText } from "./MapList";
 
 const GAP = 12; // px between tiles
 const RATES = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2]; // playback speeds
@@ -135,7 +136,7 @@ export default function Viewer({ maps, onClose }) {
                 </div>
                 {/* over the top margin of the playfield, where nothing is drawn: no room taken from the maps */}
                 <div className="absolute inset-x-0 top-0 flex items-center gap-1 p-1 text-xs pointer-events-none">
-                  <span className="grow opacity-70 px-1">Seed {m.settings.seed} · {m.notes} notes</span>
+                  <span className="grow opacity-70 px-1">Seed {m.settings.seed} · {m.notes} notes · {starsText([m])}</span>
                   {maps.length > 1 && (
                     <button className="btn btn-xs pointer-events-auto" onClick={() => setZoomed(zoomed ? null : m.id)}>
                       {zoomed ? "All maps" : "Zoom"}

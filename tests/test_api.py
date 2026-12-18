@@ -59,13 +59,18 @@ def test_login_refused(client, monkeypatch):
 
 
 def test_old_base(client, tmp_path):
-    """A base made before the osu! login keeps its maps, without a user."""
+    """A base made before the osu! login and the star rating keeps its maps, without a user, rated from their .osz."""
+    with zipfile.ZipFile(tmp_path / "b.osz", "w") as z:
+        z.writestr("map.osu", "osu file format v14\n\n[HitObjects]\n" + "".join(f"{i % 2 * 400 + 50},192,{1000 + i * 150},1,0\n" for i in range(40)))
     con = sqlite3.connect(tmp_path / "maps.db")
     con.execute("CREATE TABLE maps (id INTEGER PRIMARY KEY, title TEXT NOT NULL, artist TEXT NOT NULL, created_at TEXT NOT NULL, "
                 "settings TEXT NOT NULL, notes INTEGER NOT NULL, summary TEXT NOT NULL, osz_path TEXT NOT NULL)")
-    con.execute("INSERT INTO maps VALUES (1, 'Song', 'Band', '2026-12-18T00:00:00+00:00', '{}', 100, '', 'a.osz')")
+    con.execute("INSERT INTO maps VALUES (1, 'Song', 'Band', '2026-12-18T00:00:00+00:00', '{}', 100, '', 'a.osz')")   # its .osz is gone
+    con.execute("INSERT INTO maps VALUES (2, 'Other', 'Band', '2026-12-18T00:00:00+00:00', '{}', 40, '', 'b.osz')")
     con.commit()
-    assert [(m["title"], m["user_id"], m["username"]) for m in client.get("/api/maps").json()] == [("Song", None, None)]
+    listed = client.get("/api/maps").json()
+    assert [(m["title"], m["user_id"], m["username"]) for m in listed] == [("Other", None, None), ("Song", None, None)]
+    assert listed[0]["stars"] > 1 and listed[1]["stars"] is None
 
 
 def post(client, name="song.ogg", data=b"OggS", **fields):
@@ -90,6 +95,7 @@ def test_generate_list_download(player):
     m = made[0]
     # the preview draws every note, and plays the song of the .osz
     assert len(client.get(f"/api/maps/{m['id']}/preview").json()["objects"]) == m["notes"]
+    assert all(x["stars"] > 1 for x in made)   # the star rating is stored with the map
     a = client.get(f"/api/maps/{m['id']}/audio")
     assert a.content == ogg and a.headers["content-type"] == "audio/ogg"
     assert m["notes"] > 50 and m["summary"].startswith("BPM: 180.0") and (m["user_id"], m["username"]) == (7, "Player")
