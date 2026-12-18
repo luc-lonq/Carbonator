@@ -1,0 +1,132 @@
+"""Web API: generate maps from an uploaded song, list them, download them.
+
+uvicorn aim_mapper.api:app --reload
+
+The .osz files and the SQLite base go to storage/ (or $AIM_MAPPER_STORAGE).
+"""
+import json
+import os
+import re
+import sqlite3
+import subprocess
+import uuid
+import zipfile
+from datetime import datetime, timezone
+from pathlib import Path
+
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.responses import FileResponse
+
+from . import ROOT
+from .generate import make_map
+from .osu_file import section
+
+MAX_BYTES = 20 * 1024 * 1024
+SCHEMA = """CREATE TABLE IF NOT EXISTS maps (
+    id INTEGER PRIMARY KEY, title TEXT NOT NULL, artist TEXT NOT NULL, created_at TEXT NOT NULL,
+    settings TEXT NOT NULL, notes INTEGER NOT NULL, summary TEXT NOT NULL, osz_path TEXT NOT NULL)"""
+
+app = FastAPI(title="aim-mapper")
+
+
+def storage():
+    path = Path(os.environ.get("AIM_MAPPER_STORAGE", ROOT / "storage"))
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def db():
+    con = sqlite3.connect(storage() / "maps.db")
+    con.row_factory = sqlite3.Row
+    con.execute(SCHEMA)
+    return con
+
+
+def one_line(name, value):
+    """Title and artist are written as is in the .osu: one line, no control characters."""
+    value = value.strip()
+    if not value or len(value) > 200 or any(ord(c) < 32 or ord(c) == 127 for c in value):
+        raise HTTPException(422, f"{name}: one line of 1 to 200 characters")
+    return value
+
+
+def is_song(suffix, data):
+    """The extension, and the first bytes of the file: an ID3 tag or an mp3 frame header, or an Ogg page."""
+    if suffix == ".mp3":
+        return data[:3] == b"ID3" or (len(data) > 1 and data[0] == 0xFF and data[1] & 0xE0 == 0xE0)
+    return suffix == ".ogg" and data[:4] == b"OggS"
+
+
+def file_name(text):
+    """Safe for every file system, and for osu! which names its folder after the .osz."""
+    return re.sub(r'[<>:"/\\|?*]', "_", text)
+
+
+def to_json(row):
+    return {**dict(row), "settings": json.loads(row["settings"])}
+
+
+@app.post("/api/maps", status_code=201)
+def create_map(
+    song: UploadFile = File(...),
+    title: str = Form(...),
+    artist: str = Form(...),
+    density: float | None = Form(None, ge=0, le=1),
+    sliders: float | None = Form(None, ge=0, le=1),
+    bursts: float | None = Form(None, ge=0, le=1),
+    combos: float | None = Form(None, ge=0, le=1),
+    jumps: float | None = Form(None, gt=0, le=1000),
+    contrast: float | None = Form(None, gt=0, le=1000),
+    cross_screen: bool | None = Form(None),
+    bpm: float | None = Form(None, ge=30, le=600),
+    offset: float | None = Form(None),
+    triplets: bool | None = Form(None),
+    seed: int = Form(0, ge=0),
+):
+    title, artist = one_line("title", title), one_line("artist", artist)
+    suffix = Path(song.filename or "").suffix.lower()
+    data = song.file.read(MAX_BYTES + 1)
+    if len(data) > MAX_BYTES:
+        raise HTTPException(413, f"the song must be under {MAX_BYTES // 2**20} MB")
+    if not is_song(suffix, data):
+        raise HTTPException(415, "the song must be an mp3 or ogg file")
+    if offset is not None and bpm is None:
+        raise HTTPException(422, "offset goes with bpm")
+    settings = {k: v for k, v in dict(density=density, sliders=sliders, bursts=bursts, combos=combos, jumps=jumps, contrast=contrast,
+                                      cross_screen=cross_screen, bpm=bpm, offset=offset, triplets=triplets).items() if v is not None}
+    try:
+        text, summary = make_map(data, "audio" + suffix, title, (density, sliders, bursts, combos), jumps, contrast, cross_screen,
+                                 bpm, offset, triplets, seed, artist=artist)
+    except subprocess.CalledProcessError:
+        raise HTTPException(415, "ffmpeg could not read this song")
+    # a random name: osu! replaces a map whose .osz has the same name
+    key = uuid.uuid4().hex
+    osz = storage() / f"{key}.osz"
+    with zipfile.ZipFile(osz, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr(file_name(f"{artist} - {title} (Carbonator) [Extreme].osu"), text)
+        z.writestr("audio" + suffix, data)
+    try:
+        with db() as con:
+            row_id = con.execute("INSERT INTO maps (title, artist, created_at, settings, notes, summary, osz_path) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                                 (title, artist, datetime.now(timezone.utc).isoformat(timespec="seconds"), json.dumps({**settings, "seed": seed}),
+                                  len(section(text, "HitObjects")), summary, osz.name)).lastrowid
+            return to_json(con.execute("SELECT * FROM maps WHERE id = ?", (row_id,)).fetchone())
+    except Exception:
+        osz.unlink()
+        raise
+
+
+@app.get("/api/maps")
+def list_maps():
+    with db() as con:
+        return [to_json(r) for r in con.execute("SELECT * FROM maps ORDER BY id DESC")]
+
+
+@app.get("/api/maps/{map_id}/osz")
+def download(map_id: int):
+    with db() as con:
+        row = con.execute("SELECT * FROM maps WHERE id = ?", (map_id,)).fetchone()
+    if row is None:
+        raise HTTPException(404, "no such map")
+    return FileResponse(storage() / row["osz_path"], media_type="application/x-osu-beatmap-archive",
+                        filename=file_name(f"{row['artist']} - {row['title']} [{row['osz_path'][:8]}].osz"))

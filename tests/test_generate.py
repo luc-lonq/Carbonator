@@ -21,8 +21,8 @@ def test_to_notes_and_first_point():
     assert first_point(np.array([[-1200, 400, 400], [400, 2000, 400]]), 10) == 0 and first_point(np.array([[-1150, 450, 400]]), 10) == -1150
 
 
-def test_make_map():
-    """The whole chain with the real models, on a 30 s synthetic beat at 180 BPM."""
+def beat_wav():
+    """A 30 s synthetic beat at 180 BPM, as the bytes of a .wav."""
     rate, rng = 16000, np.random.default_rng(0)
     x = rng.normal(0, 1e-3, 30 * rate)
     for k, t in enumerate(np.arange(0.5, 29, 60 / 180 / 2)):
@@ -31,11 +31,17 @@ def test_make_map():
     with wave.open(out, "wb") as w:
         w.setparams((1, 2, rate, 0, "NONE", ""))
         w.writeframes((x.clip(-1, 1) * 32000).astype("<i2").tobytes())
-    text, summary = make_map(out.getvalue(), "audio.wav", "test")
+    return out.getvalue()
+
+
+def test_make_map():
+    """The whole chain with the real models."""
+    wav = beat_wav()
+    text, summary = make_map(wav, "audio.wav", "test")
     assert summary.startswith("BPM: 180.0")
     objects = np.array([[float(v) for v in l.split(",")[:4]] for l in section(text, "HitObjects")])
     assert len(objects) > 50 and (np.diff(objects[:, 2]) > 0).all() and int(objects[0, 3]) & 4
     assert (objects[:, 0] >= 0).all() and (objects[:, 0] <= 512).all() and (objects[:, 1] >= 0).all() and (objects[:, 1] <= 384).all()
     points = [l.split(",") for l in section(text, "TimingPoints")]
     assert points[0][6] == "1" and all(float(a[0]) < float(b[0]) for a, b in zip(points, points[1:]))
-    assert text == make_map(out.getvalue(), "audio.wav", "test")[0]   # same seed, same map
+    assert text == make_map(wav, "audio.wav", "test")[0]   # same seed, same map

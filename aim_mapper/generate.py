@@ -45,8 +45,8 @@ Mode: 0
 [Metadata]
 Title:{title}
 TitleUnicode:{title}
-Artist:?
-ArtistUnicode:?
+Artist:{artist}
+ArtistUnicode:{artist}
 Creator:Carbonator
 Version:Extreme
 Source:
@@ -136,7 +136,7 @@ def first_point(measures, t):
     return positive if positive <= t + 1 else start
 
 
-def write_osu(notes, objects, placed, points, sm, audio_name, title):
+def write_osu(notes, objects, placed, points, sm, audio_name, title, artist="?"):
     xy = placement.note_positions(placed, objects.kind)
     forms = [f for (_, _, f, path), kind in zip(placed, objects.kind) for _ in (path if kind == BURST else path[:1])]
     paths = [p for (_, _, _, path), kind in zip(placed, objects.kind) for p in ([None] * len(path) if kind == BURST else [path])]
@@ -149,7 +149,7 @@ def write_osu(notes, objects, placed, points, sm, audio_name, title):
             lines.append(f"{x},{y},{t},{kind},0,0:0:0:0:")
             continue
         lines.append(f"{x},{y},{t},{kind + 1},0,{shapes.osu_curve(f, path)},1,{n[LENGTH]:.4f}")
-    return OSU_TEMPLATE.format(audio=audio_name, title=title, hp=HP, cs=CS, od=OD, ar=AR, sm=sm, points="\n".join(points), objects="\n".join(lines))
+    return OSU_TEMPLATE.format(audio=audio_name, title=title, artist=artist, hp=HP, cs=CS, od=OD, ar=AR, sm=sm, points="\n".join(points), objects="\n".join(lines))
 
 
 def split_sections(red_points, duration):
@@ -192,8 +192,8 @@ def compose(x, grid, section, beats, controls=(None,) * 4, jump=None, contrast=N
 
 
 def make_map(song, audio_name, title, controls=(None,) * 4, jump=None, contrast=None, cross_screen=None, bpm=None,
-             offset=None, triplets=None, seed=0):
-    """Bytes of a song, its name inside the .osz and the title -> (text of the .osu, summary of what was heard)."""
+             offset=None, triplets=None, seed=0, artist="?"):
+    """Bytes of a song, its name inside the .osz, the title and artist -> (text of the .osu, summary of what was heard)."""
     x = audio.decode(song)
     energy = audio.band_energy(x, audio.FINE_HOP, 512)
     onsets = audio.onset_strength(energy)
@@ -216,7 +216,7 @@ def make_map(song, audio_name, title, controls=(None,) * 4, jump=None, contrast=
                + f"{', cross screen' if c.cross_screen else ''}\nset on maps at {c.bpm:.0f} BPM ± {NEIGHBOURS}: jumps of {c.usual['jump']:.0f} px, "
                  f"{c.usual['sliders']:.0%} sliders, {c.usual['combos']:.0%} new combos\nsections: " + "".join("cnbK"[k] for k in c.types) + " (calm, normal, build-up, Kiai)")
     sm = SPEED * c.speed[first] * c.beats[first] / 100
-    return write_osu(c.notes, c.objects, c.placed, points, sm, audio_name, title), summary
+    return write_osu(c.notes, c.objects, c.placed, points, sm, audio_name, title, artist), summary
 
 
 def main():
