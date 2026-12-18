@@ -144,9 +144,9 @@ SliderMultiplier:1
 def test_versions(player, monkeypatch):
     seeds = fake_make_map(monkeypatch)
     assert [m["settings"]["seed"] for m in post(player, versions="2", seed="5").json()] == [5, 6]
-    assert len(post(player, versions="10").json()) == 10
-    assert post(player, versions="0").status_code == post(player, versions="11").status_code == 422
-    assert len(seeds) == 12
+    assert len(post(player, versions=str(maps.MAX_VERSIONS)).json()) == maps.MAX_VERSIONS
+    assert post(player, versions="0").status_code == post(player, versions=str(maps.MAX_VERSIONS + 1)).status_code == 422
+    assert len(seeds) == 2 + maps.MAX_VERSIONS
 
 
 def test_all_or_nothing(player, monkeypatch, tmp_path):

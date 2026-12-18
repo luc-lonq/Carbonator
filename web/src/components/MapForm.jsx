@@ -48,8 +48,8 @@ export default function MapForm({ onCreated, onPreview }) {
         <Field label="Artist">
           <input name="artist" required maxLength={200} className="input w-full" />
         </Field>
-        <Field label="Versions (1 to 10)">
-          <input name="versions" type="number" min={1} max={10} step={1} required className="input w-full"
+        <Field label="Versions (1 to 5)">
+          <input name="versions" type="number" min={1} max={5} step={1} required className="input w-full"
             value={versions} onChange={(e) => setVersions(e.target.valueAsNumber || "")} />
         </Field>
       </div>
