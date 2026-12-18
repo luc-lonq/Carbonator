@@ -38,9 +38,17 @@ By default, every setting follows the maps of the dataset at a similar BPM (± 2
 
 ## Web app
 
-A FastAPI backend (`aim_mapper/api.py`) and a React + daisyUI front (`web/`): upload an mp3 or ogg, give a title and an artist, optionally the same settings as the CLI, then download the `.osz`. Every map is kept: the `.osz` files and a SQLite base (`maps.db`) go to `storage/`.
+A FastAPI backend (`aim_mapper/api/`: one module per part of the API) and a React + daisyUI front (`web/`): log in with osu!, upload an mp3 or ogg, give a title and an artist, optionally the same settings as the CLI, then download the `.osz`. Every map is kept with the player who made it: the `.osz` files and a SQLite base (`maps.db`) go to `storage/`.
 
 ### Development
+
+The login needs an osu! OAuth application (<https://osu.ppy.sh/home/account/edit#oauth>) with the callback `http://localhost:5173/api/auth/callback`. Put its id and secret in a `.env` at the root (ignored by Git):
+
+```bash
+OSU_CLIENT_ID=
+OSU_CLIENT_SECRET=
+OSU_REDIRECT_URI=
+```
 
 In containers, with hot reload of `aim_mapper/` and `web/src/`:
 
@@ -106,7 +114,7 @@ Known weaknesses: too few sliders on slow songs, jumps too regular, calm parts t
 
 ## Train
 
-The maps come from [CARBONE'S AIM COLLECTION](https://osucollector.com/collections/21770/CARBONE'S-AIM-COLLECTION), which Carbone extended and adjusted for this project: 2,327 maps, 1,431 of them kept for training.
+The maps come from [CARBONE'S AIM COLLECTION](https://osucollector.com/collections/21770/CARBONE'S-AIM-COLLECTION), which Carbone extended and adjusted for this project:.
 
 The dataset itself is not in this repository: maps and songs belong to their authors. It is a zip of the collection with a `manifest.csv` listing the maps (`osu_path`, `audio_path`, `mode`, `title`, `artist`, `diff`, `creator`, `beatmap_id`). Put the zip in `data/` and set its name in `aim_mapper/dataset.py`.
 

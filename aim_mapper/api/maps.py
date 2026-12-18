@@ -1,45 +1,22 @@
-"""Web API: generate maps from an uploaded song, list them, download them.
-
-uvicorn aim_mapper.api:app --reload
-
-The .osz files and the SQLite base go to storage/ (or $AIM_MAPPER_STORAGE).
-"""
+"""Generate a map from an uploaded song, list the maps, download one."""
 import json
-import os
 import re
-import sqlite3
 import subprocess
 import uuid
 import zipfile
-from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 
-from . import ROOT
-from .generate import make_map
-from .osu_file import section
+from ..generate import make_map
+from ..osu_file import section
+from .auth import current_user
+from .db import MAPS, db, now, storage
 
 MAX_BYTES = 20 * 1024 * 1024
-SCHEMA = """CREATE TABLE IF NOT EXISTS maps (
-    id INTEGER PRIMARY KEY, title TEXT NOT NULL, artist TEXT NOT NULL, created_at TEXT NOT NULL,
-    settings TEXT NOT NULL, notes INTEGER NOT NULL, summary TEXT NOT NULL, osz_path TEXT NOT NULL)"""
 
-app = FastAPI(title="aim-mapper")
-
-
-def storage():
-    path = Path(os.environ.get("AIM_MAPPER_STORAGE", ROOT / "storage"))
-    path.mkdir(parents=True, exist_ok=True)
-    return path
-
-
-def db():
-    con = sqlite3.connect(storage() / "maps.db")
-    con.row_factory = sqlite3.Row
-    con.execute(SCHEMA)
-    return con
+router = APIRouter(prefix="/api/maps")
 
 
 def one_line(name, value):
@@ -66,7 +43,7 @@ def to_json(row):
     return {**dict(row), "settings": json.loads(row["settings"])}
 
 
-@app.post("/api/maps", status_code=201)
+@router.post("", status_code=201)
 def create_map(
     song: UploadFile = File(...),
     title: str = Form(...),
@@ -82,6 +59,7 @@ def create_map(
     offset: float | None = Form(None),
     triplets: bool | None = Form(None),
     seed: int = Form(0, ge=0),
+    user=Depends(current_user),
 ):
     title, artist = one_line("title", title), one_line("artist", artist)
     suffix = Path(song.filename or "").suffix.lower()
@@ -107,22 +85,22 @@ def create_map(
         z.writestr("audio" + suffix, data)
     try:
         with db() as con:
-            row_id = con.execute("INSERT INTO maps (title, artist, created_at, settings, notes, summary, osz_path) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                                 (title, artist, datetime.now(timezone.utc).isoformat(timespec="seconds"), json.dumps({**settings, "seed": seed}),
-                                  len(section(text, "HitObjects")), summary, osz.name)).lastrowid
-            return to_json(con.execute("SELECT * FROM maps WHERE id = ?", (row_id,)).fetchone())
+            row_id = con.execute("INSERT INTO maps (title, artist, created_at, settings, notes, summary, osz_path, user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                                 (title, artist, now(), json.dumps({**settings, "seed": seed}), len(section(text, "HitObjects")), summary, osz.name,
+                                  user["id"])).lastrowid
+            return to_json(con.execute(f"{MAPS} WHERE maps.id = ?", (row_id,)).fetchone())
     except Exception:
         osz.unlink()
         raise
 
 
-@app.get("/api/maps")
+@router.get("")
 def list_maps():
     with db() as con:
-        return [to_json(r) for r in con.execute("SELECT * FROM maps ORDER BY id DESC")]
+        return [to_json(r) for r in con.execute(f"{MAPS} ORDER BY maps.id DESC")]
 
 
-@app.get("/api/maps/{map_id}/osz")
+@router.get("/{map_id}/osz")
 def download(map_id: int):
     with db() as con:
         row = con.execute("SELECT * FROM maps WHERE id = ?", (map_id,)).fetchone()

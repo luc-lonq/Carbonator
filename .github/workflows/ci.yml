@@ -45,9 +45,9 @@ jobs:
       - uses: actions/checkout@v5
       - name: Check the deploy settings are set
         run: |
-          for name in VPS_HOST VPS_USER APP_DIR WEB_PORT; do
+          for name in VPS_HOST VPS_USER APP_DIR WEB_PORT OSU_CLIENT_ID OSU_REDIRECT_URI OSU_CLIENT_SECRET; do
             if [ -z "${!name}" ]; then
-              echo "::error::Set the $name repository variable"
+              echo "::error::Set $name in the repository settings"
               exit 1
             fi
           done
@@ -56,6 +56,9 @@ jobs:
           VPS_USER: ${{ vars.VPS_USER }}
           APP_DIR: ${{ vars.APP_DIR }}
           WEB_PORT: ${{ vars.WEB_PORT }}
+          OSU_CLIENT_ID: ${{ vars.OSU_CLIENT_ID }}
+          OSU_REDIRECT_URI: ${{ vars.OSU_REDIRECT_URI }}
+          OSU_CLIENT_SECRET: ${{ secrets.OSU_CLIENT_SECRET }}
       - name: Set up the SSH key
         run: |
           install -m 700 -d ~/.ssh
@@ -65,11 +68,19 @@ jobs:
         env:
           SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
           KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+
       - name: Deploy
         run: |
-          ssh "$VPS_USER@$VPS_HOST" "APP_DIR='$APP_DIR' SHA='$GITHUB_SHA' WEB_PORT='$WEB_PORT' bash -s" < scripts/deploy.sh
+          {
+            printf 'export %s=%q\n' APP_DIR "$APP_DIR" SHA "$GITHUB_SHA" WEB_PORT "$WEB_PORT" \
+              OSU_CLIENT_ID "$OSU_CLIENT_ID" OSU_CLIENT_SECRET "$OSU_CLIENT_SECRET" OSU_REDIRECT_URI "$OSU_REDIRECT_URI"
+            cat scripts/deploy.sh
+          } | ssh "$VPS_USER@$VPS_HOST" bash -s
         env:
           VPS_HOST: ${{ vars.VPS_HOST }}
           VPS_USER: ${{ vars.VPS_USER }}
           APP_DIR: ${{ vars.APP_DIR }}
           WEB_PORT: ${{ vars.WEB_PORT }}
+          OSU_CLIENT_ID: ${{ vars.OSU_CLIENT_ID }}
+          OSU_REDIRECT_URI: ${{ vars.OSU_REDIRECT_URI }}
+          OSU_CLIENT_SECRET: ${{ secrets.OSU_CLIENT_SECRET }}
