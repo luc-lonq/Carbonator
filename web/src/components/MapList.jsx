@@ -17,6 +17,14 @@ function generations(maps) {
   return [...groups.values()].map((g) => g.sort((a, b) => a.id - b.id));
 }
 
+// The star rating of a map, or of the easiest to the hardest map of a generation; maps rated before the star rating have none.
+export function starsText(maps) {
+  const stars = maps.map((m) => m.stars).filter((s) => s != null);
+  if (!stars.length) return "-";
+  const [low, high] = [Math.min(...stars), Math.max(...stars)];
+  return low === high ? `${low.toFixed(2)}★` : `${low.toFixed(2)}–${high.toFixed(2)}★`;
+}
+
 export default function MapList({ maps, error, onPreview }) {
   return (
     <section>
@@ -27,7 +35,7 @@ export default function MapList({ maps, error, onPreview }) {
         <div className="overflow-x-auto">
           <table className="table">
             <thead>
-              <tr><th>Title</th><th>Artist</th><th>By</th><th>Date</th><th>Settings</th><th>Versions</th><th></th></tr>
+              <tr><th>Title</th><th>Artist</th><th>By</th><th>Date</th><th>Settings</th><th>Versions</th><th>Stars</th><th></th></tr>
             </thead>
             <tbody>
               {generations(maps).map((g) => (
@@ -38,16 +46,17 @@ export default function MapList({ maps, error, onPreview }) {
                   <td>{new Date(g[0].created_at).toLocaleString()}</td>
                   <td className="text-xs">{settingsText(g[0].settings)}</td>
                   <td>{g.length}</td>
+                  <td className="whitespace-nowrap">{starsText(g)}</td>
                   <td>
                     <div className="flex gap-2 justify-end">
                       <button className="btn btn-sm" onClick={() => onPreview(g)}>Preview</button>
                       {/* the .osz of each version, in a menu: one line per version would take too much room */}
                       <details className="dropdown dropdown-end">
                         <summary className="btn btn-sm">.osz</summary>
-                        <ul className="dropdown-content menu bg-base-200 rounded-box z-10 w-52 p-2 shadow">
+                        <ul className="dropdown-content menu bg-base-200 rounded-box z-10 w-64 p-2 shadow">
                           {g.map((m) => (
                             <li key={m.id}>
-                              <a href={`/api/maps/${m.id}/osz`}>Seed {m.settings.seed} · {m.notes} notes</a>
+                              <a href={`/api/maps/${m.id}/osz`}>Seed {m.settings.seed} · {m.notes} notes · {starsText([m])}</a>
                             </li>
                           ))}
                         </ul>

@@ -15,6 +15,7 @@ from ..generate import make_map
 from ..osu_file import section
 from .auth import current_user
 from .db import MAPS, db, now, storage
+from .difficulty import stars
 
 MAX_BYTES = 20 * 1024 * 1024
 MAX_VERSIONS = 5
@@ -96,10 +97,10 @@ def create_maps(
                 with zipfile.ZipFile(osz, "w", zipfile.ZIP_DEFLATED) as z:
                     z.writestr(file_name(f"{artist} - {title} (Carbonator) [Extreme].osu"), text)
                     z.writestr("audio" + suffix, data)
-                ids.append(con.execute("INSERT INTO maps (title, artist, created_at, settings, notes, summary, osz_path, user_id, generation) "
-                                       "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                ids.append(con.execute("INSERT INTO maps (title, artist, created_at, settings, notes, summary, osz_path, user_id, generation, stars) "
+                                       "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                                        (title, artist, now(), json.dumps({**settings, "seed": s}), len(section(text, "HitObjects")), summary,
-                                        osz.name, user["id"], generation)).lastrowid)
+                                        osz.name, user["id"], generation, stars(text))).lastrowid)
             return [to_json(con.execute(f"{MAPS} WHERE maps.id = ?", (i,)).fetchone()) for i in ids]
     except Exception:   # all the maps or none: the base is rolled back, the files removed
         for osz in written:

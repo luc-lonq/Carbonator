@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import Playfield, { RATIO } from "./Playfield.jsx";
+import { starsText } from "./MapList";
 
 const GAP = 12; // px between tiles
 const RATES = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2]; // playback speeds
@@ -34,6 +35,8 @@ export default function Viewer({ maps, onClose }) {
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [zoomed, setZoomed] = useState(null); // the id of the map shown alone, if any
   const [rate, setRate] = useState(RATES.indexOf(1));
+  // low by default, and kept from one preview to the next
+  const [volume, setVolume] = useState(() => Number(localStorage.getItem("volume") ?? 0.2));
 
   useEffect(() => {
     let url;
@@ -65,6 +68,11 @@ export default function Viewer({ maps, onClose }) {
   }, [rate, song]);
 
   useEffect(() => {
+    if (audio.current) audio.current.volume = volume;
+    localStorage.setItem("volume", volume);
+  }, [volume, song]);
+
+  useEffect(() => {
     const key = (e) => {
       if (e.key === "Escape") (zoomed ? setZoomed(null) : onClose());
       if (e.key === " " && audio.current) {
@@ -89,7 +97,18 @@ export default function Viewer({ maps, onClose }) {
             <button className="btn btn-primary btn-sm w-20" onClick={toggle}>{playing ? "Pause" : "Play"}</button>
             <input type="range" className="range range-sm grow" min={0} max={duration} step={0.1} value={time}
               onChange={(e) => (audio.current.currentTime = e.target.valueAsNumber)} />
-            <span className="tabular-nums text-sm">{clock(time)} / {clock(duration)}</span>
+            <span className="tabular-nums text-sm whitespace-nowrap">{clock(time)} / {clock(duration)}</span>
+            <label className="flex items-center gap-2 text-sm" title="Volume">
+              {/* a speaker */}
+              <svg viewBox="0 0 24 24" className="size-5 shrink-0" fill="none" stroke="currentColor" strokeWidth={2}
+                strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" />
+                {volume > 0 && <path d="M15.5 8.5a5 5 0 0 1 0 7" />}
+                {volume > 0.5 && <path d="M19 5a10 10 0 0 1 0 14" />}
+              </svg>
+              <input type="range" className="range range-xs w-24" min={0} max={1} step={0.05} value={volume} aria-label="Volume"
+                onChange={(e) => setVolume(e.target.valueAsNumber)} />
+            </label>
             <div className="join" aria-label="Playback speed">
               <button className="btn btn-sm join-item" disabled={rate === 0} onClick={() => setRate((r) => Math.max(0, r - 1))}>-</button>
               <span className="btn btn-sm join-item pointer-events-none tabular-nums w-16">{RATES[rate]}x</span>
@@ -117,7 +136,7 @@ export default function Viewer({ maps, onClose }) {
                 </div>
                 {/* over the top margin of the playfield, where nothing is drawn: no room taken from the maps */}
                 <div className="absolute inset-x-0 top-0 flex items-center gap-1 p-1 text-xs pointer-events-none">
-                  <span className="grow opacity-70 px-1">Seed {m.settings.seed} · {m.notes} notes</span>
+                  <span className="grow opacity-70 px-1">Seed {m.settings.seed} · {m.notes} notes · {starsText([m])}</span>
                   {maps.length > 1 && (
                     <button className="btn btn-xs pointer-events-auto" onClick={() => setZoomed(zoomed ? null : m.id)}>
                       {zoomed ? "All maps" : "Zoom"}

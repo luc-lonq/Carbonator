@@ -8,6 +8,7 @@ from fastapi.responses import Response
 from ..osu_file import section, slider_path
 from ..shapes import resample
 from .db import storage
+from .difficulty import strains
 from .maps import find_map
 
 router = APIRouter(prefix="/api/maps")
@@ -54,7 +55,9 @@ def read_osz(map_id, wanted):
 
 @router.get("/{map_id}/preview")
 def map_preview(map_id: int):
-    return preview(read_osz(map_id, lambda n: n.endswith(".osu"))[1].decode())
+    text = read_osz(map_id, lambda n: n.endswith(".osu"))[1].decode()
+    p = preview(text)
+    return {**p, "strains": strains(text, p["objects"])}
 
 
 @router.get("/{map_id}/audio")
