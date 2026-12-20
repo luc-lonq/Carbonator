@@ -68,16 +68,13 @@ export default function MapList({ title = "Maps", user, loggedIn, refresh, reloa
       {!error && list && found.length === 0 && <p className="opacity-70">{query ? `No map matches "${query}".` : "No map yet."}</p>}
       {found.length > 0 && (
         <div className="overflow-x-auto">
-          <table className="table">
+          {/* two lines per cell, the second small: one row fits the page without scrolling */}
+          <table className="table table-sm">
             <thead>
               <tr>
-                <th>Title</th>
-                <th>Artist</th>
+                <th>Map</th>
                 <th>By</th>
-                <th>Date</th>
-                <th>Model</th>
                 <th>Settings</th>
-                <th>Versions</th>
                 <th>Stars</th>
                 <th>Likes</th>
                 <th></th>
@@ -86,16 +83,24 @@ export default function MapList({ title = "Maps", user, loggedIn, refresh, reloa
             <tbody>
               {found.map((g) => (
                 <tr key={g[0].id}>
-                  <td>{g[0].title}</td>
-                  <td>{g[0].artist}</td>
                   <td>
-                    {g[0].user_id != null ? <a className="link link-hover" href={`#user/${g[0].user_id}`}>{g[0].username}</a> : "-"}
+                    <div className="font-medium">{g[0].title}</div>
+                    <div className="text-xs opacity-70">{g[0].artist}</div>
                   </td>
-                  <td>{new Date(g[0].created_at).toLocaleString()}</td>
-                  <td>{g[0].model}</td>
-                  <td className="text-xs">{settingsText(g[0].settings)}</td>
-                  <td>{g.length}</td>
-                  <td className="whitespace-nowrap">{starsText(g)}</td>
+                  <td>
+                    <div>{g[0].user_id != null ? <a className="link link-hover" href={`#user/${g[0].user_id}`}>{g[0].username}</a> : "-"}</div>
+                    <div className="text-xs opacity-70 whitespace-nowrap">
+                      {new Date(g[0].created_at).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}
+                    </div>
+                  </td>
+                  <td>
+                    <div>{g[0].model}</div>
+                    <div className="text-xs opacity-70">{settingsText(g[0].settings)}</div>
+                  </td>
+                  <td className="whitespace-nowrap">
+                    <div>{starsText(g)}</div>
+                    <div className="text-xs opacity-70">{g.length} {g.length === 1 ? "version" : "versions"}</div>
+                  </td>
                   {/* the likes of all the versions; each version is liked in the .osz menu */}
                   <td>
                     <span className="flex items-center gap-1 tabular-nums" title={g.some((m) => m.liked) ? "You like a version" : undefined}>
@@ -108,7 +113,14 @@ export default function MapList({ title = "Maps", user, loggedIn, refresh, reloa
                       <button className="btn btn-sm" onClick={() => onPreview(g)}>Preview</button>
                       {/* the .osz of each version, in a menu: one line per version would take too much room */}
                       <details className="dropdown dropdown-end">
-                        <summary className="btn btn-sm">.osz</summary>
+                        <summary className="btn btn-sm gap-1" aria-label="Download or like a version" title="Download or like a version">
+                          <svg viewBox="0 0 24 24" className="size-3.5" fill="none" stroke="currentColor" strokeWidth={2}
+                            strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="M12 3v12M7 10l5 5 5-5M5 21h14" />
+                          </svg>
+                          <span className="opacity-50">/</span>
+                          <Heart />
+                        </summary>
                         <ul className="dropdown-content menu bg-base-200 rounded-box z-10 w-80 p-2 shadow">
                           {g.map((m) => (
                             <li key={m.id} className="flex-row flex-nowrap items-center">
