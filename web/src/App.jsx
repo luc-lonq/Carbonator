@@ -3,12 +3,21 @@ import Header from "./components/Header.jsx";
 import LoginPrompt from "./components/LoginPrompt.jsx";
 import MapForm from "./components/MapForm.jsx";
 import MapList from "./components/MapList.jsx";
+import Profile from "./components/Profile.jsx";
 import Viewer from "./components/Viewer.jsx";
 
 export default function App() {
   const [made, setMade] = useState(0); // how many times maps were made: the list reloads then
   const [user, setUser] = useState(undefined); // undefined while unknown, null when logged out
   const [viewing, setViewing] = useState(null); // the maps shown in the viewer
+  // the page in the address: a reload or the back button keeps it
+  const [hash, setHash] = useState(location.hash);
+  useEffect(() => {
+    const changed = () => setHash(location.hash);
+    window.addEventListener("hashchange", changed);
+    return () => window.removeEventListener("hashchange", changed);
+  }, []);
+  const profile = hash.match(/^#user\/(\d+)$/)?.[1]; // the id of the player whose profile is shown
 
   useEffect(() => {
     fetch("/api/auth/me")
@@ -28,9 +37,15 @@ export default function App() {
       {viewing && <Viewer maps={viewing} onClose={() => setViewing(null)} />}
       <main className={viewing ? "hidden" : "max-w-5xl mx-auto p-6 space-y-8"}>
         <Header user={user} onLogout={logout} />
-        {user === null && <LoginPrompt />}
-        {user && <MapForm onCreated={() => setMade((n) => n + 1)} onPreview={setViewing} />}
-        <MapList refresh={made} onPreview={setViewing} />
+        {profile ? (
+          <Profile id={Number(profile)} me={user} onPreview={setViewing} />
+        ) : (
+          <>
+            {user === null && <LoginPrompt />}
+            {user && <MapForm onCreated={() => setMade((n) => n + 1)} onPreview={setViewing} />}
+            <MapList key="all" refresh={made} onPreview={setViewing} />
+          </>
+        )}
       </main>
     </>
   );

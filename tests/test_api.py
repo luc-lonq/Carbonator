@@ -46,6 +46,9 @@ def test_login_logout(client, monkeypatch):
     log_in(client, monkeypatch, username="Renamed")
     assert client.get("/api/auth/me").json()["username"] == "Renamed"
     assert client.post("/api/auth/logout").status_code == 204 and client.get("/api/auth/me").status_code == 401
+    # a profile is public
+    assert client.get("/api/users/7").json() == {"id": 7, "username": "Renamed", "avatar_url": "https://a.ppy.sh/7"}
+    assert client.get("/api/users/8").status_code == 404
 
 
 def test_login_refused(client, monkeypatch):
@@ -181,6 +184,8 @@ def test_list_pages(player, monkeypatch):
     assert listed(q="ÜNÏ band") == (["Ünïcode"], 1)
     assert listed(q="%") == ([], 1)
     assert player.get("/api/maps", params={"page": 0}).status_code == 422
+    # the maps of one player, for their profile
+    assert listed(user=7, q="ünï") == (["Ünïcode"], 1) and listed(user=7)[1] == 2 and listed(user=8) == ([], 1)
 
 
 def test_versions(player, monkeypatch):

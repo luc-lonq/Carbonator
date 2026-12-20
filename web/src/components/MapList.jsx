@@ -27,8 +27,8 @@ export function starsText(maps) {
   return low === high ? `${low.toFixed(2)}★` : `${low.toFixed(2)}–${high.toFixed(2)}★`;
 }
 
-// One page of the maps, from the API; refresh changes when maps were made, which brings back the first page.
-export default function MapList({ refresh, onPreview }) {
+// One page of the maps, from the API, those of user only if given; refresh changes when maps were made, which brings back the first page.
+export default function MapList({ title = "Maps", user, refresh, onPreview }) {
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
   const [list, setList] = useState(null); // {maps, page, pages}, null until the first answer
@@ -39,7 +39,7 @@ export default function MapList({ refresh, onPreview }) {
     let stale = false; // an answer to an older search or page, arriving late, is dropped
     // while typing, one request once the typing stops
     const wait = setTimeout(() => {
-      fetch(`/api/maps?${new URLSearchParams({ q: query, page })}`)
+      fetch(`/api/maps?${new URLSearchParams({ q: query, page, ...(user != null && { user }) })}`)
         .then((r) => r.json())
         .then((l) => stale || (setList(l), setError(null)))
         .catch(() => stale || setError("cannot reach the API"));
@@ -48,13 +48,13 @@ export default function MapList({ refresh, onPreview }) {
       stale = true;
       clearTimeout(wait);
     };
-  }, [query, page, refresh]);
+  }, [query, page, user, refresh]);
 
   const found = generations(list?.maps ?? []);
   return (
     <section>
       <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-        <h2 className="text-xl font-semibold">Maps</h2>
+        <h2 className="text-xl font-semibold">{title}</h2>
         {list && (found.length > 0 || query) && (
           <input type="search" className="input input-sm w-64" placeholder="Search a title or an artist" aria-label="Search a title or an artist"
             value={query} onChange={(e) => { setQuery(e.target.value); setPage(1); }} />
@@ -83,7 +83,9 @@ export default function MapList({ refresh, onPreview }) {
                 <tr key={g[0].id}>
                   <td>{g[0].title}</td>
                   <td>{g[0].artist}</td>
-                  <td>{g[0].username ?? "-"}</td>
+                  <td>
+                    {g[0].user_id != null ? <a className="link link-hover" href={`#user/${g[0].user_id}`}>{g[0].username}</a> : "-"}
+                  </td>
                   <td>{new Date(g[0].created_at).toLocaleString()}</td>
                   <td>{g[0].model}</td>
                   <td className="text-xs">{settingsText(g[0].settings)}</td>

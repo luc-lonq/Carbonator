@@ -18,6 +18,7 @@ SESSION, STATE = "session", "oauth_state"
 SESSION_LIFE = timedelta(days=30)
 
 router = APIRouter(prefix="/api/auth")
+users = APIRouter(prefix="/api/users")
 
 
 def hashed(token):
@@ -102,3 +103,13 @@ def logout(session: str | None = Cookie(None)):
     response = Response(status_code=204)
     response.delete_cookie(SESSION)
     return response
+
+
+@users.get("/{user_id}")
+def player(user_id: int):
+    """What a profile shows: the name and avatar from osu!, public there too."""
+    with db() as con:
+        user = con.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+    if user is None:
+        raise HTTPException(404, "no such player")
+    return dict(user)
