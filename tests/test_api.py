@@ -69,7 +69,7 @@ def test_old_base(client, tmp_path):
     con.execute("INSERT INTO maps VALUES (2, 'Other', 'Band', '2026-12-18T00:00:00+00:00', '{}', 40, '', 'b.osz')")
     con.commit()
     listed = client.get("/api/maps").json()
-    assert [(m["title"], m["user_id"], m["username"]) for m in listed] == [("Other", None, None), ("Song", None, None)]
+    assert [(m["title"], m["user_id"], m["username"], m["model"]) for m in listed] == [("Other", None, None, "v0.1"), ("Song", None, None, "v0.1")]
     assert listed[0]["stars"] > 1 and listed[1]["stars"] is None
 
 
@@ -150,6 +150,15 @@ SliderMultiplier:1
     o = p["objects"]
     assert [(x["t"], x["end"], x["combo"], x["number"], x["slides"]) for x in o] == [(1000, 1000, 1, 1, 1), (1500, 2000, 1, 2, 1), (2500, 3000, 2, 1, 2)]
     assert o[0]["path"] == [[100, 100]] and o[1]["path"][0] == [200, 100] and o[1]["path"][-1] == [300, 100] and o[2]["path"][-1] == [200, 300]
+
+
+def test_models(player, monkeypatch):
+    """The version of the generator: the latest by default, kept with the maps."""
+    fake_make_map(monkeypatch)
+    monkeypatch.setattr(maps, "MODELS", ["v0.1", "v0.2"])
+    assert player.get("/api/maps/models").json() == ["v0.1", "v0.2"]
+    assert [m["model"] for m in post(player, versions="1").json() + post(player, versions="1", model="v0.1").json()] == ["v0.2", "v0.1"]
+    assert post(player, model="v9").status_code == 422
 
 
 def test_versions(player, monkeypatch):

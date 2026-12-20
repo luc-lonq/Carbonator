@@ -35,7 +35,17 @@ export default function MapList({ maps, error, onPreview }) {
         <div className="overflow-x-auto">
           <table className="table">
             <thead>
-              <tr><th>Title</th><th>Artist</th><th>By</th><th>Date</th><th>Settings</th><th>Versions</th><th>Stars</th><th></th></tr>
+              <tr>
+                <th>Title</th>
+                <th>Artist</th>
+                <th>By</th>
+                <th>Date</th>
+                <th>Model</th>
+                <th>Settings</th>
+                <th>Versions</th>
+                <th>Stars</th>
+                <th></th>
+              </tr>
             </thead>
             <tbody>
               {generations(maps).map((g) => (
@@ -44,6 +54,7 @@ export default function MapList({ maps, error, onPreview }) {
                   <td>{g[0].artist}</td>
                   <td>{g[0].username ?? "-"}</td>
                   <td>{new Date(g[0].created_at).toLocaleString()}</td>
+                  <td>{g[0].model}</td>
                   <td className="text-xs">{settingsText(g[0].settings)}</td>
                   <td>{g.length}</td>
                   <td className="whitespace-nowrap">{starsText(g)}</td>

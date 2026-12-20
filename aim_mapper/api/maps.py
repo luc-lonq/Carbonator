@@ -19,6 +19,7 @@ from .difficulty import stars
 
 MAX_BYTES = 20 * 1024 * 1024
 MAX_VERSIONS = 5
+MODELS = ["v0.1"]
 GENERATING = threading.Lock()
 
 router = APIRouter(prefix="/api/maps")
@@ -65,8 +66,12 @@ def create_maps(
     triplets: bool | None = Form(None),
     seed: int | None = Form(None, ge=0),
     versions: int = Form(4, ge=1, le=MAX_VERSIONS),
+    model: str | None = Form(None),
     user=Depends(current_user),
 ):
+    model = model or MODELS[-1]
+    if model not in MODELS:
+        raise HTTPException(422, f"model: one of {', '.join(MODELS)}")
     title, artist = one_line("title", title), one_line("artist", artist)
     suffix = Path(song.filename or "").suffix.lower()
     data = song.file.read(MAX_BYTES + 1)
@@ -97,15 +102,20 @@ def create_maps(
                 with zipfile.ZipFile(osz, "w", zipfile.ZIP_DEFLATED) as z:
                     z.writestr(file_name(f"{artist} - {title} (Carbonator) [Extreme].osu"), text)
                     z.writestr("audio" + suffix, data)
-                ids.append(con.execute("INSERT INTO maps (title, artist, created_at, settings, notes, summary, osz_path, user_id, generation, stars) "
-                                       "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                ids.append(con.execute("INSERT INTO maps (title, artist, created_at, settings, notes, summary, osz_path, user_id, generation, stars, model) "
+                                       "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                                        (title, artist, now(), json.dumps({**settings, "seed": s}), len(section(text, "HitObjects")), summary,
-                                        osz.name, user["id"], generation, stars(text))).lastrowid)
+                                        osz.name, user["id"], generation, stars(text), model)).lastrowid)
             return [to_json(con.execute(f"{MAPS} WHERE maps.id = ?", (i,)).fetchone()) for i in ids]
     except Exception:   # all the maps or none: the base is rolled back, the files removed
         for osz in written:
             osz.unlink(missing_ok=True)
         raise
+
+
+@router.get("/models")
+def models():
+    return MODELS
 
 
 @router.get("")
