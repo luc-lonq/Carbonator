@@ -25,11 +25,11 @@ def player(client, monkeypatch):
     return client
 
 
-def log_in(client, monkeypatch, username="Player"):
+def log_in(client, monkeypatch, username="Player", id=7):
     """The OAuth flow, with osu! itself replaced."""
     monkeypatch.setenv("OSU_CLIENT_ID", "1")
     monkeypatch.setenv("OSU_CLIENT_SECRET", "secret")
-    monkeypatch.setattr(auth, "osu_me", lambda code: {"id": 7, "username": username, "avatar_url": "https://a.ppy.sh/7"})
+    monkeypatch.setattr(auth, "osu_me", lambda code: {"id": id, "username": username, "avatar_url": f"https://a.ppy.sh/{id}"})
     r = client.get("/api/auth/login", follow_redirects=False)
     assert r.headers["location"].startswith("https://osu.ppy.sh/oauth/authorize?")
     state = parse_qs(urlparse(r.headers["location"]).query)["state"][0]
@@ -46,6 +46,9 @@ def test_login_logout(client, monkeypatch):
     log_in(client, monkeypatch, username="Renamed")
     assert client.get("/api/auth/me").json()["username"] == "Renamed"
     assert client.post("/api/auth/logout").status_code == 204 and client.get("/api/auth/me").status_code == 401
+    # a profile is public
+    assert client.get("/api/users/7").json() == {"id": 7, "username": "Renamed", "avatar_url": "https://a.ppy.sh/7"}
+    assert client.get("/api/users/8").status_code == 404
 
 
 def test_login_refused(client, monkeypatch):
@@ -68,8 +71,8 @@ def test_old_base(client, tmp_path):
     con.execute("INSERT INTO maps VALUES (1, 'Song', 'Band', '2026-12-18T00:00:00+00:00', '{}', 100, '', 'a.osz')")   # its .osz is gone
     con.execute("INSERT INTO maps VALUES (2, 'Other', 'Band', '2026-12-18T00:00:00+00:00', '{}', 40, '', 'b.osz')")
     con.commit()
-    listed = client.get("/api/maps").json()
-    assert [(m["title"], m["user_id"], m["username"]) for m in listed] == [("Other", None, None), ("Song", None, None)]
+    listed = client.get("/api/maps").json()["maps"]
+    assert [(m["title"], m["user_id"], m["username"], m["model"]) for m in listed] == [("Other", None, None, "v0.1"), ("Song", None, None, "v0.1")]
     assert listed[0]["stars"] > 1 and listed[1]["stars"] is None
 
 
@@ -86,7 +89,7 @@ def test_generate_list_download(player):
     made = r.json()
     # the given seed gives the first map, the next seeds the others
     assert [m["settings"] for m in made] == [{"density": 0.4, "cross_screen": True, "seed": s} for s in (1, 2, 3, 4)]
-    assert client.get("/api/maps").json() == made[::-1]
+    assert client.get("/api/maps").json() == {"maps": made, "page": 1, "pages": 1}
     osu_texts = set()
     for m in made:
         with zipfile.ZipFile(io.BytesIO(client.get(f"/api/maps/{m['id']}/osz").content)) as z:
@@ -152,6 +155,62 @@ SliderMultiplier:1
     assert o[0]["path"] == [[100, 100]] and o[1]["path"][0] == [200, 100] and o[1]["path"][-1] == [300, 100] and o[2]["path"][-1] == [200, 300]
 
 
+def test_models(player, monkeypatch):
+    """The version of the generator: the latest by default, kept with the maps."""
+    fake_make_map(monkeypatch)
+    monkeypatch.setattr(maps, "MODELS", ["v0.1", "v0.2"])
+    assert player.get("/api/maps/models").json() == ["v0.1", "v0.2"]
+    assert [m["model"] for m in post(player, versions="1").json() + post(player, versions="1", model="v0.1").json()] == ["v0.2", "v0.1"]
+    assert post(player, model="v9").status_code == 422
+
+
+def test_list_pages(player, monkeypatch):
+    """The list goes by pages of generations, the latest first, searched on the title and the artist."""
+    fake_make_map(monkeypatch)
+    for i in range(maps.PAGE + 1):
+        post(player, versions="2", title=f"Song {i}")
+    post(player, versions="1", title="Ünïcode", artist="Other Band")
+
+    def listed(**params):
+        r = player.get("/api/maps", params=params).json()
+        return [m["title"] for m in r["maps"]], r["pages"]
+
+    titles, pages = listed()
+    assert pages == 2 and titles[:3] == ["Ünïcode", "Song 10", "Song 10"] and len(titles) == 1 + 2 * (maps.PAGE - 1)
+    assert listed(page=2) == (["Song 1", "Song 1", "Song 0", "Song 0"], 2)
+    assert listed(page=3) == ([], 2)
+    # every word, in any case, in the title or the artist
+    assert listed(q="song 1") == (["Song 10"] * 2 + ["Song 1"] * 2, 1)
+    assert listed(q="ÜNÏ band") == (["Ünïcode"], 1)
+    assert listed(q="%") == ([], 1)
+    assert player.get("/api/maps", params={"page": 0}).status_code == 422
+    # the maps of one player, for their profile
+    assert listed(user=7, q="ünï") == (["Ünïcode"], 1) and listed(user=7)[1] == 2 and listed(user=8) == ([], 1)
+
+
+def test_likes(player, monkeypatch):
+    """A player likes a map once, may take it back; everybody sees how many like it."""
+    fake_make_map(monkeypatch)
+    a, b = (m["id"] for m in post(player, versions="2").json())
+
+    def listed():
+        return {m["id"]: (m["likes"], m["liked"]) for m in player.get("/api/maps").json()["maps"]}
+
+    assert player.put(f"/api/maps/{a}/like").json() == player.put(f"/api/maps/{a}/like").json() == {"likes": 1, "liked": True}
+    assert listed() == {a: (1, True), b: (0, False)}
+    # a player's liked maps, for their profile: only the version liked, not the whole generation
+    assert [m["id"] for m in player.get("/api/maps", params={"liked": 7}).json()["maps"]] == [a]
+    assert player.get("/api/maps", params={"liked": 8}).json()["maps"] == []
+    log_in(player, monkeypatch, username="Other", id=8)
+    assert player.put(f"/api/maps/{a}/like").json() == {"likes": 2, "liked": True}
+    assert player.delete(f"/api/maps/{a}/like").json() == {"likes": 1, "liked": False}
+    player.post("/api/auth/logout")
+    assert listed() == {a: (1, False), b: (0, False)}
+    assert player.put(f"/api/maps/{a}/like").status_code == 401
+    log_in(player, monkeypatch)
+    assert player.put("/api/maps/999/like").status_code == player.delete("/api/maps/999/like").status_code == 404
+
+
 def test_versions(player, monkeypatch):
     seeds = fake_make_map(monkeypatch)
     assert [m["settings"]["seed"] for m in post(player, versions="2", seed="5").json()] == [5, 6]
@@ -167,7 +226,7 @@ def test_all_or_nothing(player, monkeypatch, tmp_path):
     monkeypatch.setattr(maps, "section", lambda text, name: calls.append(1) or (1 / 0 if len(calls) == 3 else [""]))
     with pytest.raises(ZeroDivisionError):
         post(player)
-    assert player.get("/api/maps").json() == [] and list(tmp_path.glob("*.osz")) == []
+    assert player.get("/api/maps").json()["maps"] == [] and list(tmp_path.glob("*.osz")) == []
 
 
 def test_rejects_bad_input(client, monkeypatch):
@@ -183,5 +242,5 @@ def test_rejects_bad_input(client, monkeypatch):
     assert post(client, name="song.mp3", data=b"OggS").status_code == 415
     assert post(client, data=b"OggS" + bytes(100)).status_code == 413
     assert post(client, name="song.mp3", data=b"ID3 not really an mp3").status_code == 415   # ffmpeg cannot read it
-    assert client.get("/api/maps").json() == []
+    assert client.get("/api/maps").json()["maps"] == []
     assert client.get("/api/maps/1/osz").status_code == client.get("/api/maps/1/preview").status_code == client.get("/api/maps/1/audio").status_code == 404

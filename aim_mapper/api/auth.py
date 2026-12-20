@@ -18,6 +18,7 @@ SESSION, STATE = "session", "oauth_state"
 SESSION_LIFE = timedelta(days=30)
 
 router = APIRouter(prefix="/api/auth")
+users = APIRouter(prefix="/api/users")
 
 
 def hashed(token):
@@ -47,14 +48,21 @@ def osu_me(code):
     return osu(f"{OSU}/api/v2/me", token=token)
 
 
-def current_user(session: str | None = Cookie(None)):
+def logged_in(session: str | None = Cookie(None)):
+    """The player of the session cookie, None when nobody is logged in."""
     if session:
         with db() as con:
             user = con.execute("SELECT users.* FROM sessions JOIN users ON users.id = sessions.user_id WHERE token = ? AND sessions.created_at > ?",
                                (hashed(session), (datetime.now(timezone.utc) - SESSION_LIFE).isoformat(timespec="seconds"))).fetchone()
         if user:
             return dict(user)
-    raise HTTPException(401, "log in with osu! first")
+    return None
+
+
+def current_user(user=Depends(logged_in)):
+    if user is None:
+        raise HTTPException(401, "log in with osu! first")
+    return user
 
 
 @router.get("/login")
@@ -102,3 +110,13 @@ def logout(session: str | None = Cookie(None)):
     response = Response(status_code=204)
     response.delete_cookie(SESSION)
     return response
+
+
+@users.get("/{user_id}")
+def player(user_id: int):
+    """What a profile shows: the name and avatar from osu!, public there too."""
+    with db() as con:
+        user = con.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+    if user is None:
+        raise HTTPException(404, "no such player")
+    return dict(user)

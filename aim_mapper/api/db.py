@@ -14,9 +14,13 @@ CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user_id INTEGER NOT
 CREATE TABLE IF NOT EXISTS maps (
     id INTEGER PRIMARY KEY, title TEXT NOT NULL, artist TEXT NOT NULL, created_at TEXT NOT NULL,
     settings TEXT NOT NULL, notes INTEGER NOT NULL, summary TEXT NOT NULL, osz_path TEXT NOT NULL,
-    user_id INTEGER REFERENCES users(id), generation TEXT, stars REAL);
+    user_id INTEGER REFERENCES users(id), generation TEXT, stars REAL, model TEXT NOT NULL DEFAULT 'v0.1');
+CREATE TABLE IF NOT EXISTS likes (
+    user_id INTEGER NOT NULL REFERENCES users(id), map_id INTEGER NOT NULL REFERENCES maps(id), created_at TEXT NOT NULL,
+    PRIMARY KEY (map_id, user_id));
 """
-MAPS = "SELECT maps.*, users.username FROM maps LEFT JOIN users ON users.id = maps.user_id"
+MAPS = ("SELECT maps.*, users.username, (SELECT COUNT(*) FROM likes WHERE likes.map_id = maps.id) AS likes "
+        "FROM maps LEFT JOIN users ON users.id = maps.user_id")
 
 
 def storage():
@@ -28,10 +32,13 @@ def storage():
 def db():
     con = sqlite3.connect(storage() / "maps.db")
     con.row_factory = sqlite3.Row
+    # case-insensitive search beyond ASCII, which SQLite's own lower() and LIKE stop at
+    con.create_function("fold", 1, str.casefold, deterministic=True)
     con.executescript(SCHEMA)
     # columns added since the first version: the maps made before have none (no user, generated alone)
     columns = {r["name"] for r in con.execute("PRAGMA table_info(maps)")}
-    for name, kind in (("user_id", "INTEGER REFERENCES users(id)"), ("generation", "TEXT"), ("stars", "REAL")):
+    for name, kind in (("user_id", "INTEGER REFERENCES users(id)"), ("generation", "TEXT"), ("stars", "REAL"),
+                       ("model", "TEXT NOT NULL DEFAULT 'v0.1'")):   # the maps made before were all made by v0.1
         if name not in columns:
             con.execute(f"ALTER TABLE maps ADD COLUMN {name} {kind}")
     if "stars" not in columns:

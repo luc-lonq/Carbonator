@@ -1,5 +1,6 @@
 """Generate maps from an uploaded song, list the maps, download one."""
 import json
+import math
 import random
 import re
 import subprocess
@@ -8,17 +9,19 @@ import uuid
 import zipfile
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 
 from ..generate import make_map
 from ..osu_file import section
-from .auth import current_user
+from .auth import current_user, logged_in
 from .db import MAPS, db, now, storage
 from .difficulty import stars
 
 MAX_BYTES = 20 * 1024 * 1024
 MAX_VERSIONS = 5
+PAGE = 10   # generations per page of the list
+MODELS = ["v0.1"]
 GENERATING = threading.Lock()
 
 router = APIRouter(prefix="/api/maps")
@@ -65,8 +68,12 @@ def create_maps(
     triplets: bool | None = Form(None),
     seed: int | None = Form(None, ge=0),
     versions: int = Form(4, ge=1, le=MAX_VERSIONS),
+    model: str | None = Form(None),
     user=Depends(current_user),
 ):
+    model = model or MODELS[-1]
+    if model not in MODELS:
+        raise HTTPException(422, f"model: one of {', '.join(MODELS)}")
     title, artist = one_line("title", title), one_line("artist", artist)
     suffix = Path(song.filename or "").suffix.lower()
     data = song.file.read(MAX_BYTES + 1)
@@ -97,21 +104,49 @@ def create_maps(
                 with zipfile.ZipFile(osz, "w", zipfile.ZIP_DEFLATED) as z:
                     z.writestr(file_name(f"{artist} - {title} (Carbonator) [Extreme].osu"), text)
                     z.writestr("audio" + suffix, data)
-                ids.append(con.execute("INSERT INTO maps (title, artist, created_at, settings, notes, summary, osz_path, user_id, generation, stars) "
-                                       "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                ids.append(con.execute("INSERT INTO maps (title, artist, created_at, settings, notes, summary, osz_path, user_id, generation, stars, model) "
+                                       "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                                        (title, artist, now(), json.dumps({**settings, "seed": s}), len(section(text, "HitObjects")), summary,
-                                        osz.name, user["id"], generation, stars(text))).lastrowid)
-            return [to_json(con.execute(f"{MAPS} WHERE maps.id = ?", (i,)).fetchone()) for i in ids]
+                                        osz.name, user["id"], generation, stars(text), model)).lastrowid)
+            return [{**to_json(con.execute(f"{MAPS} WHERE maps.id = ?", (i,)).fetchone()), "liked": False} for i in ids]
     except Exception:   # all the maps or none: the base is rolled back, the files removed
         for osz in written:
             osz.unlink(missing_ok=True)
         raise
 
 
+@router.get("/models")
+def models():
+    return MODELS
+
+
 @router.get("")
-def list_maps():
+def list_maps(q: str = "", page: int = Query(1, ge=1), user: int | None = None, liked: int | None = None, me=Depends(logged_in)):
+    """A page of generations whose title and artist hold every word of q, made by user and liked by liked if given, the latest first;
+    the maps of a generation in the order they were made. With liked, a generation shows only the versions that player liked."""
+    words = q.casefold().split()
+    conditions, params = ["instr(fold(maps.title || ' ' || maps.artist), ?) > 0"] * len(words), [*words]
+    if user is not None:
+        conditions.append("maps.user_id = ?")
+        params.append(user)
+    if liked is not None:
+        conditions.append("maps.id IN (SELECT map_id FROM likes WHERE user_id = ?)")
+        params.append(liked)
+    where = " AND ".join(conditions) or "1"
+    # a map made before generations existed is a generation of its own
+    groups = f"SELECT COALESCE(generation, 'map ' || id) AS key, MAX(id) AS last FROM maps WHERE {where} GROUP BY key"
     with db() as con:
-        return [to_json(r) for r in con.execute(f"{MAPS} ORDER BY maps.id DESC")]
+        total = con.execute(f"SELECT COUNT(*) FROM ({groups})", params).fetchone()[0]
+        rows = con.execute(f"WITH page AS ({groups} ORDER BY last DESC LIMIT ? OFFSET ?) "
+                           f"{MAPS} JOIN page ON page.key = COALESCE(maps.generation, 'map ' || maps.id) WHERE {where} "
+                           "ORDER BY page.last DESC, maps.id",
+                           (*params, PAGE, (page - 1) * PAGE, *params))
+        found = [to_json(r) for r in rows]
+        # which of them the player looking has liked
+        ids = [m["id"] for m in found]
+        liked = {r[0] for r in con.execute(f"SELECT map_id FROM likes WHERE user_id = ? AND map_id IN ({','.join('?' * len(ids))})",
+                                            (me["id"], *ids))} if me and ids else set()
+        return {"maps": [{**m, "liked": m["id"] in liked} for m in found], "page": page, "pages": max(1, math.ceil(total / PAGE))}
 
 
 def find_map(map_id):

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Field from "./Field.jsx";
 import Settings from "./Settings.jsx";
 
@@ -14,6 +14,11 @@ export default function MapForm({ onCreated, onPreview }) {
   const [error, setError] = useState(null);
   const [made, setMade] = useState([]);
   const [versions, setVersions] = useState(4);
+  const [models, setModels] = useState([]);
+
+  useEffect(() => {
+    fetch("/api/maps/models").then((r) => r.json()).then(setModels).catch(() => setModels([]));
+  }, []);
 
   async function submit(e) {
     e.preventDefault();
@@ -38,7 +43,7 @@ export default function MapForm({ onCreated, onPreview }) {
   return (
     <form onSubmit={submit} className="card bg-base-200 card-body">
       <h2 className="card-title">New map</h2>
-      <div className="grid sm:grid-cols-4 gap-x-4">
+      <div className="grid sm:grid-cols-5 gap-x-4 items-end">
         <Field label="Song (mp3 or ogg, 20 MB max)">
           <input name="song" type="file" accept=".mp3,.ogg" required className="file-input w-full" />
         </Field>
@@ -52,6 +57,14 @@ export default function MapForm({ onCreated, onPreview }) {
           <input name="versions" type="number" min={1} max={5} step={1} required className="input w-full"
             value={versions} onChange={(e) => setVersions(e.target.valueAsNumber || "")} />
         </Field>
+        {/* the generator; without the list, the server takes its latest */}
+        {models.length > 0 && (
+          <Field label="Model">
+            <select name="model" className="select w-full" defaultValue={models.at(-1)} key={models.join()}>
+              {[...models].reverse().map((m) => <option key={m}>{m}</option>)}
+            </select>
+          </Field>
+        )}
       </div>
 
       <Settings />
