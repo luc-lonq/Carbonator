@@ -1,2 +1,6 @@
 @import "tailwindcss";
 @plugin "daisyui";
+
+.btn {
+  --color-base-200: color-mix(in oklab, var(--color-base-content) 15%, var(--color-base-100));
+}
