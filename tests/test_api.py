@@ -198,6 +198,9 @@ def test_likes(player, monkeypatch):
 
     assert player.put(f"/api/maps/{a}/like").json() == player.put(f"/api/maps/{a}/like").json() == {"likes": 1, "liked": True}
     assert listed() == {a: (1, True), b: (0, False)}
+    # a player's liked maps, for their profile: only the version liked, not the whole generation
+    assert [m["id"] for m in player.get("/api/maps", params={"liked": 7}).json()["maps"]] == [a]
+    assert player.get("/api/maps", params={"liked": 8}).json()["maps"] == []
     log_in(player, monkeypatch, username="Other", id=8)
     assert player.put(f"/api/maps/{a}/like").json() == {"likes": 2, "liked": True}
     assert player.delete(f"/api/maps/{a}/like").json() == {"likes": 1, "liked": False}

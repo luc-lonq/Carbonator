@@ -121,22 +121,26 @@ def models():
 
 
 @router.get("")
-def list_maps(q: str = "", page: int = Query(1, ge=1), user: int | None = None, me=Depends(logged_in)):
-    """A page of generations whose title and artist hold every word of q, made by user if given, the latest first;
-    the maps of a generation in the order they were made."""
+def list_maps(q: str = "", page: int = Query(1, ge=1), user: int | None = None, liked: int | None = None, me=Depends(logged_in)):
+    """A page of generations whose title and artist hold every word of q, made by user and liked by liked if given, the latest first;
+    the maps of a generation in the order they were made. With liked, a generation shows only the versions that player liked."""
     words = q.casefold().split()
-    conditions, params = ["instr(fold(title || ' ' || artist), ?) > 0"] * len(words), [*words]
+    conditions, params = ["instr(fold(maps.title || ' ' || maps.artist), ?) > 0"] * len(words), [*words]
     if user is not None:
-        conditions.append("user_id = ?")
+        conditions.append("maps.user_id = ?")
         params.append(user)
+    if liked is not None:
+        conditions.append("maps.id IN (SELECT map_id FROM likes WHERE user_id = ?)")
+        params.append(liked)
     where = " AND ".join(conditions) or "1"
     # a map made before generations existed is a generation of its own
     groups = f"SELECT COALESCE(generation, 'map ' || id) AS key, MAX(id) AS last FROM maps WHERE {where} GROUP BY key"
     with db() as con:
         total = con.execute(f"SELECT COUNT(*) FROM ({groups})", params).fetchone()[0]
         rows = con.execute(f"WITH page AS ({groups} ORDER BY last DESC LIMIT ? OFFSET ?) "
-                           f"{MAPS} JOIN page ON page.key = COALESCE(maps.generation, 'map ' || maps.id) ORDER BY page.last DESC, maps.id",
-                           (*params, PAGE, (page - 1) * PAGE))
+                           f"{MAPS} JOIN page ON page.key = COALESCE(maps.generation, 'map ' || maps.id) WHERE {where} "
+                           "ORDER BY page.last DESC, maps.id",
+                           (*params, PAGE, (page - 1) * PAGE, *params))
         found = [to_json(r) for r in rows]
         # which of them the player looking has liked
         ids = [m["id"] for m in found]

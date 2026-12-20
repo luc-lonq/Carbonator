@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import MapList from "./MapList.jsx";
 
-// A player and the maps they made; me is the player logged in, if any.
+// A player, the maps they made and those they like; me is the player logged in, if any.
 export default function Profile({ id, me, reload, onPreview }) {
   const [player, setPlayer] = useState(undefined); // undefined while loading, null when there is no such player
+  const [likes, setLikes] = useState(0); // how many times a map was liked or unliked here: both lists show it
 
   useEffect(() => {
     setPlayer(undefined);
@@ -21,7 +22,10 @@ export default function Profile({ id, me, reload, onPreview }) {
         <img src={player.avatar_url} alt="" className="size-16 rounded-full" />
         <h2 className="text-2xl font-bold">{player.username}</h2>
       </div>
-      <MapList key={id} title={me?.id === id ? "Your maps" : "Maps"} user={id} loggedIn={!!me} reload={reload} onPreview={onPreview} />
+      <MapList key={`made ${id}`} title={me?.id === id ? "Your maps" : "Maps"} user={id} loggedIn={!!me} reload={`${reload} ${likes}`}
+        onPreview={onPreview} onLike={() => setLikes((n) => n + 1)} />
+      <MapList key={`liked ${id}`} title={me?.id === id ? "Maps you like" : "Liked maps"} liked={id} loggedIn={!!me} reload={`${reload} ${likes}`}
+        onPreview={onPreview} onLike={() => setLikes((n) => n + 1)} />
     </>
   );
 }

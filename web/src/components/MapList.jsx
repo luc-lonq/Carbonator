@@ -28,9 +28,10 @@ export function starsText(maps) {
   return low === high ? `${low.toFixed(2)}★` : `${low.toFixed(2)}–${high.toFixed(2)}★`;
 }
 
-// One page of the maps, from the API, those of user only if given; refresh changes when maps were made, which brings back the first page,
-// reload when they may have changed elsewhere (liked in the viewer), which keeps the page.
-export default function MapList({ title = "Maps", user, loggedIn, refresh, reload, onPreview }) {
+// One page of the maps, from the API, those made by user and liked by liked only if given; refresh changes when maps were made,
+// which brings back the first page, reload when they may have changed elsewhere (liked in the viewer), which keeps the page.
+// onLike is told when a map is liked or unliked here.
+export default function MapList({ title = "Maps", user, liked, loggedIn, refresh, reload, onPreview, onLike }) {
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
   const [list, setList] = useState(null); // {maps, page, pages}, null until the first answer
@@ -41,7 +42,7 @@ export default function MapList({ title = "Maps", user, loggedIn, refresh, reloa
     let stale = false; // an answer to an older search or page, arriving late, is dropped
     // while typing, one request once the typing stops
     const wait = setTimeout(() => {
-      fetch(`/api/maps?${new URLSearchParams({ q: query, page, ...(user != null && { user }) })}`)
+      fetch(`/api/maps?${new URLSearchParams({ q: query, page, ...(user != null && { user }), ...(liked != null && { liked }) })}`)
         .then((r) => r.json())
         .then((l) => stale || (setList(l), setError(null)))
         .catch(() => stale || setError("cannot reach the API"));
@@ -50,9 +51,12 @@ export default function MapList({ title = "Maps", user, loggedIn, refresh, reloa
       stale = true;
       clearTimeout(wait);
     };
-  }, [query, page, user, refresh, reload]);
+  }, [query, page, user, liked, refresh, reload]);
 
-  const changed = (map) => setList((l) => ({ ...l, maps: l.maps.map((m) => (m.id === map.id ? map : m)) }));
+  const changed = (map) => {
+    setList((l) => ({ ...l, maps: l.maps.map((m) => (m.id === map.id ? map : m)) }));
+    onLike?.();
+  };
 
   const found = generations(list?.maps ?? []);
   return (
@@ -67,7 +71,8 @@ export default function MapList({ title = "Maps", user, loggedIn, refresh, reloa
       {error && <div role="alert" className="alert alert-error">{error}</div>}
       {!error && list && found.length === 0 && <p className="opacity-70">{query ? `No map matches "${query}".` : "No map yet."}</p>}
       {found.length > 0 && (
-        <div className="overflow-x-auto">
+        <div>
+          {/* no overflow-x-auto on this box: scrolling, it would cut the .osz menu of the last rows */}
           {/* two lines per cell, the second small: one row fits the page without scrolling */}
           <table className="table table-sm">
             <thead>
@@ -112,7 +117,8 @@ export default function MapList({ title = "Maps", user, loggedIn, refresh, reloa
                     <div className="flex gap-2 justify-end">
                       <button className="btn btn-sm" onClick={() => onPreview(g)}>Preview</button>
                       {/* the .osz of each version, in a menu: one line per version would take too much room */}
-                      <details className="dropdown dropdown-end">
+                      {/* one name for all the menus: the browser opens one at a time */}
+                      <details name="versions-menu" className="dropdown dropdown-end">
                         <summary className="btn btn-sm gap-1" aria-label="Download or like a version" title="Download or like a version">
                           <svg viewBox="0 0 24 24" className="size-3.5" fill="none" stroke="currentColor" strokeWidth={2}
                             strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
