@@ -25,11 +25,11 @@ def player(client, monkeypatch):
     return client
 
 
-def log_in(client, monkeypatch, username="Player"):
+def log_in(client, monkeypatch, username="Player", id=7):
     """The OAuth flow, with osu! itself replaced."""
     monkeypatch.setenv("OSU_CLIENT_ID", "1")
     monkeypatch.setenv("OSU_CLIENT_SECRET", "secret")
-    monkeypatch.setattr(auth, "osu_me", lambda code: {"id": 7, "username": username, "avatar_url": "https://a.ppy.sh/7"})
+    monkeypatch.setattr(auth, "osu_me", lambda code: {"id": id, "username": username, "avatar_url": f"https://a.ppy.sh/{id}"})
     r = client.get("/api/auth/login", follow_redirects=False)
     assert r.headers["location"].startswith("https://osu.ppy.sh/oauth/authorize?")
     state = parse_qs(urlparse(r.headers["location"]).query)["state"][0]
@@ -186,6 +186,26 @@ def test_list_pages(player, monkeypatch):
     assert player.get("/api/maps", params={"page": 0}).status_code == 422
     # the maps of one player, for their profile
     assert listed(user=7, q="ünï") == (["Ünïcode"], 1) and listed(user=7)[1] == 2 and listed(user=8) == ([], 1)
+
+
+def test_likes(player, monkeypatch):
+    """A player likes a map once, may take it back; everybody sees how many like it."""
+    fake_make_map(monkeypatch)
+    a, b = (m["id"] for m in post(player, versions="2").json())
+
+    def listed():
+        return {m["id"]: (m["likes"], m["liked"]) for m in player.get("/api/maps").json()["maps"]}
+
+    assert player.put(f"/api/maps/{a}/like").json() == player.put(f"/api/maps/{a}/like").json() == {"likes": 1, "liked": True}
+    assert listed() == {a: (1, True), b: (0, False)}
+    log_in(player, monkeypatch, username="Other", id=8)
+    assert player.put(f"/api/maps/{a}/like").json() == {"likes": 2, "liked": True}
+    assert player.delete(f"/api/maps/{a}/like").json() == {"likes": 1, "liked": False}
+    player.post("/api/auth/logout")
+    assert listed() == {a: (1, False), b: (0, False)}
+    assert player.put(f"/api/maps/{a}/like").status_code == 401
+    log_in(player, monkeypatch)
+    assert player.put("/api/maps/999/like").status_code == player.delete("/api/maps/999/like").status_code == 404
 
 
 def test_versions(player, monkeypatch):

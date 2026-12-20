@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse
 
 from ..generate import make_map
 from ..osu_file import section
-from .auth import current_user
+from .auth import current_user, logged_in
 from .db import MAPS, db, now, storage
 from .difficulty import stars
 
@@ -108,7 +108,7 @@ def create_maps(
                                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                                        (title, artist, now(), json.dumps({**settings, "seed": s}), len(section(text, "HitObjects")), summary,
                                         osz.name, user["id"], generation, stars(text), model)).lastrowid)
-            return [to_json(con.execute(f"{MAPS} WHERE maps.id = ?", (i,)).fetchone()) for i in ids]
+            return [{**to_json(con.execute(f"{MAPS} WHERE maps.id = ?", (i,)).fetchone()), "liked": False} for i in ids]
     except Exception:   # all the maps or none: the base is rolled back, the files removed
         for osz in written:
             osz.unlink(missing_ok=True)
@@ -121,7 +121,7 @@ def models():
 
 
 @router.get("")
-def list_maps(q: str = "", page: int = Query(1, ge=1), user: int | None = None):
+def list_maps(q: str = "", page: int = Query(1, ge=1), user: int | None = None, me=Depends(logged_in)):
     """A page of generations whose title and artist hold every word of q, made by user if given, the latest first;
     the maps of a generation in the order they were made."""
     words = q.casefold().split()
@@ -137,7 +137,12 @@ def list_maps(q: str = "", page: int = Query(1, ge=1), user: int | None = None):
         rows = con.execute(f"WITH page AS ({groups} ORDER BY last DESC LIMIT ? OFFSET ?) "
                            f"{MAPS} JOIN page ON page.key = COALESCE(maps.generation, 'map ' || maps.id) ORDER BY page.last DESC, maps.id",
                            (*params, PAGE, (page - 1) * PAGE))
-        return {"maps": [to_json(r) for r in rows], "page": page, "pages": max(1, math.ceil(total / PAGE))}
+        found = [to_json(r) for r in rows]
+        # which of them the player looking has liked
+        ids = [m["id"] for m in found]
+        liked = {r[0] for r in con.execute(f"SELECT map_id FROM likes WHERE user_id = ? AND map_id IN ({','.join('?' * len(ids))})",
+                                            (me["id"], *ids))} if me and ids else set()
+        return {"maps": [{**m, "liked": m["id"] in liked} for m in found], "page": page, "pages": max(1, math.ceil(total / PAGE))}
 
 
 def find_map(map_id):

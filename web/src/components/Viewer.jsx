@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import Playfield, { RATIO } from "./Playfield.jsx";
 import { starsText } from "./MapList";
+import LikeButton from "./LikeButton.jsx";
 
 const GAP = 12; // px between tiles
 const LOUDEST = 0.2;
@@ -24,7 +25,7 @@ export function grid(n, w, h) {
 }
 
 // The maps of one generation side by side, in the whole window, played back together on one song.
-export default function Viewer({ maps, onClose }) {
+export default function Viewer({ maps, loggedIn, onClose }) {
   const audio = useRef(null);
   const area = useRef(null);
   const [previews, setPreviews] = useState(null);
@@ -34,6 +35,7 @@ export default function Viewer({ maps, onClose }) {
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [size, setSize] = useState({ w: 0, h: 0 });
+  const [likes, setLikes] = useState({}); // the maps liked or unliked here, by id
   const [zoomed, setZoomed] = useState(null); // the id of the map shown alone, if any
   const [rate, setRate] = useState(RATES.indexOf(1));
   // low by default, and kept from one preview to the next
@@ -143,6 +145,8 @@ export default function Viewer({ maps, onClose }) {
                       {zoomed ? "All maps" : "Zoom"}
                     </button>
                   )}
+                  <LikeButton map={{ ...m, ...likes[m.id] }} loggedIn={loggedIn} className="pointer-events-auto"
+                    onChange={(liked) => setLikes((l) => ({ ...l, [m.id]: liked }))} />
                   <a className="btn btn-xs pointer-events-auto" href={`/api/maps/${m.id}/osz`}>.osz</a>
                 </div>
               </div>

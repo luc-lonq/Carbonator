@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import LikeButton, { Heart } from "./LikeButton.jsx";
 
 // The settings chosen for a generation; the seed is shown per map.
 function settingsText({ seed, ...settings }) {
@@ -27,8 +28,9 @@ export function starsText(maps) {
   return low === high ? `${low.toFixed(2)}★` : `${low.toFixed(2)}–${high.toFixed(2)}★`;
 }
 
-// One page of the maps, from the API, those of user only if given; refresh changes when maps were made, which brings back the first page.
-export default function MapList({ title = "Maps", user, refresh, onPreview }) {
+// One page of the maps, from the API, those of user only if given; refresh changes when maps were made, which brings back the first page,
+// reload when they may have changed elsewhere (liked in the viewer), which keeps the page.
+export default function MapList({ title = "Maps", user, loggedIn, refresh, reload, onPreview }) {
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
   const [list, setList] = useState(null); // {maps, page, pages}, null until the first answer
@@ -48,7 +50,9 @@ export default function MapList({ title = "Maps", user, refresh, onPreview }) {
       stale = true;
       clearTimeout(wait);
     };
-  }, [query, page, user, refresh]);
+  }, [query, page, user, refresh, reload]);
+
+  const changed = (map) => setList((l) => ({ ...l, maps: l.maps.map((m) => (m.id === map.id ? map : m)) }));
 
   const found = generations(list?.maps ?? []);
   return (
@@ -75,6 +79,7 @@ export default function MapList({ title = "Maps", user, refresh, onPreview }) {
                 <th>Settings</th>
                 <th>Versions</th>
                 <th>Stars</th>
+                <th>Likes</th>
                 <th></th>
               </tr>
             </thead>
@@ -91,16 +96,24 @@ export default function MapList({ title = "Maps", user, refresh, onPreview }) {
                   <td className="text-xs">{settingsText(g[0].settings)}</td>
                   <td>{g.length}</td>
                   <td className="whitespace-nowrap">{starsText(g)}</td>
+                  {/* the likes of all the versions; each version is liked in the .osz menu */}
+                  <td>
+                    <span className="flex items-center gap-1 tabular-nums" title={g.some((m) => m.liked) ? "You like a version" : undefined}>
+                      <Heart full={g.some((m) => m.liked)} />
+                      {g.reduce((sum, m) => sum + (m.likes ?? 0), 0)}
+                    </span>
+                  </td>
                   <td>
                     <div className="flex gap-2 justify-end">
                       <button className="btn btn-sm" onClick={() => onPreview(g)}>Preview</button>
                       {/* the .osz of each version, in a menu: one line per version would take too much room */}
                       <details className="dropdown dropdown-end">
                         <summary className="btn btn-sm">.osz</summary>
-                        <ul className="dropdown-content menu bg-base-200 rounded-box z-10 w-64 p-2 shadow">
+                        <ul className="dropdown-content menu bg-base-200 rounded-box z-10 w-80 p-2 shadow">
                           {g.map((m) => (
-                            <li key={m.id}>
-                              <a href={`/api/maps/${m.id}/osz`}>Seed {m.settings.seed} · {m.notes} notes · {starsText([m])}</a>
+                            <li key={m.id} className="flex-row flex-nowrap items-center">
+                              <a className="grow" href={`/api/maps/${m.id}/osz`}>Seed {m.settings.seed} · {m.notes} notes · {starsText([m])}</a>
+                              <LikeButton map={m} loggedIn={loggedIn} onChange={changed} className="btn-ghost" />
                             </li>
                           ))}
                         </ul>

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import MapList from "./MapList.jsx";
 
 // A player and the maps they made; me is the player logged in, if any.
-export default function Profile({ id, me, onPreview }) {
+export default function Profile({ id, me, reload, onPreview }) {
   const [player, setPlayer] = useState(undefined); // undefined while loading, null when there is no such player
 
   useEffect(() => {
@@ -21,7 +21,7 @@ export default function Profile({ id, me, onPreview }) {
         <img src={player.avatar_url} alt="" className="size-16 rounded-full" />
         <h2 className="text-2xl font-bold">{player.username}</h2>
       </div>
-      <MapList key={id} title={me?.id === id ? "Your maps" : "Maps"} user={id} onPreview={onPreview} />
+      <MapList key={id} title={me?.id === id ? "Your maps" : "Maps"} user={id} loggedIn={!!me} reload={reload} onPreview={onPreview} />
     </>
   );
 }
