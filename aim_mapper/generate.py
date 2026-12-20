@@ -21,9 +21,14 @@ import pandas as pd
 import torch
 
 from . import MODELS, ROOT, audio, intensity, placement, rhythm, shapes
-from .objects import BURST, COMBO, END_T, FIELDS, IS_SLIDER, LENGTH, SPANS, T, jump_bpm, to_objects
+from .objects import BURST, COMBO, END_T, FIELDS, IS_SLIDER, LENGTH, SLIDER, SPANS, T, jump_bpm, to_objects
 
-VERSION = "v0.10"
+
+VERSIONS = {
+    "v0.1": dict(weights="v0.1", angles=None, local_speed=False, mapper_jumps=False, after_slider=(1, 1), repeats=False),
+    "v0.1.1": dict(weights="v0.1", angles=placement.MAP_ANGLES, local_speed=True, mapper_jumps=True, after_slider=(0.85, 0.7), repeats=True),
+}
+LATEST = list(VERSIONS)[-1]
 TEMPERATURE = 0.85    # boldness of the rhythm: lower = more regular, but fewer sliders
 SPEED = 0.8           # px per ms inside a slider: the median of the dataset, then adjusted to the BPM
 NEIGHBOURS = 20       # the map follows the habits of the dataset maps within this many BPM
@@ -71,20 +76,21 @@ SliderTickRate:1
 
 
 @lru_cache
-def load_model(cls, name):
-    """A trained model from models/, loaded once."""
+def load_model(cls, name, weights=""):
+    """A trained model from models/ (the last training) or from one of its folders (weights), loaded once."""
     model = cls()
-    model.load_state_dict(torch.load(MODELS / f"{name}.pt", map_location="cpu")["weights"])
+    model.load_state_dict(torch.load(MODELS / weights / f"{name}.pt", map_location="cpu")["weights"])
     return model.eval()
 
 
-def habits(bpm, cross_screen):
-    """The usual settings of the dataset maps at a similar BPM (medians), written by notebook 03."""
-    d = np.load(MODELS / "bpm_profiles.npz")
+def habits(bpm, cross_screen, weights=""):
+    """The usual settings of the dataset maps at a similar BPM (medians), written by notebook 03.
+    jumps: their jump size at each intensity rank (intensity.RANKS)."""
+    d = np.load(MODELS / weights / "bpm_profiles.npz")
     close = np.abs(d["bpm"] - bpm) <= NEIGHBOURS
     if cross_screen:
         close &= d["cross_screen"]
-    return {c: float(np.median(d[c][close])) for c in d.files}
+    return {c: np.median(d[c][close], axis=0) for c in d.files}
 
 
 def to_notes(labels, new_combos, grid):
@@ -163,21 +169,36 @@ def split_sections(red_points, duration):
     return measures, np.array(section), beats
 
 
-def compose(x, grid, section, beats, controls=(None,) * 4, jump=None, contrast=None, cross_screen=None, seed=0):
+def compose(x, grid, section, beats, controls=(None,) * 4, jump=None, contrast=None, cross_screen=None, seed=0, model=LATEST):
     """The three models in a row: rhythm, intensity, placement.
 
     x: model input at each step; section: section number of each step; beats: {section: beat length} at the red lines.
     controls: density, slider, burst and new combo shares; whatever is None follows the habits at this BPM."""
+    v = VERSIONS[model]
     bpm = 15000 / np.median(grid[:, 1])   # two steps make a jump
-    cross_screen = bool(bpm <= CROSS_SCREEN) if cross_screen is None else cross_screen
-    usual = habits(bpm, cross_screen)
+    forced, cross_screen = cross_screen, bool(bpm <= CROSS_SCREEN) if cross_screen is None else cross_screen
+    usual = habits(bpm, cross_screen, v["weights"])
     controls = [usual[c] if v is None else v for v, c in zip(controls, ("density", "sliders", "bursts", "combos"))]
-    (labels,), (new_combos,) = rhythm.generate(load_model(rhythm.RhythmModel, "rhythm"), [x], [np.array(controls, "f4")], TEMPERATURE, seed)
+    (labels,), (new_combos,) = rhythm.generate(load_model(rhythm.RhythmModel, "rhythm", v["weights"]), [x], [np.array(controls, "f4")], TEMPERATURE, seed)
     notes = to_notes(labels, new_combos, grid)
     objects = pd.DataFrame(to_objects(notes), columns=FIELDS)
     step = np.searchsorted(grid[:, 0], objects.t - 1)
-    z, kiai = intensity.listen(load_model(intensity.IntensityModel, "intensity"), x)
-    wanted = intensity.to_jump_sizes(z[step], jump or usual["jump"], contrast or usual["contrast"])
+    z, kiai = intensity.listen(load_model(intensity.IntensityModel, "intensity", v["weights"]), x)
+    # each measure follows the maps at its own speed: in a song in 1/3, the 1/4 passages jump faster, so smaller
+    local = 15000 / grid[step, 1]
+    local = np.where((not v["local_speed"]) | (np.abs(local / bpm - 1) < 0.1), bpm, np.round(local))
+    cross = local <= CROSS_SCREEN if forced is None else np.full(len(local), forced)
+    profile = np.empty((len(step), len(intensity.RANKS)))
+    for b, c in set(zip(local, cross)):
+        h = habits(b, c, v["weights"])
+        shape = (h["jumps"] - h["jump"]) / h["contrast"] if v["mapper_jumps"] else (np.array(intensity.PROFILE) - intensity.LEVEL) / intensity.SPREAD
+        profile[(local == b) & (cross == c)] = (jump or h["jump"]) + (contrast or h["contrast"]) * shape
+    wanted = intensity.to_jump_sizes(z[step], profile)
+    # right after a slider, mappers jump less far, and even less when the next note comes soon (measured on the test songs)
+    after = np.r_[False, objects.kind.to_numpy()[:-1] == SLIDER]
+    soon = np.r_[np.inf, objects.t.to_numpy()[1:] - objects.end_t.to_numpy()[:-1]] < 1.6 * grid[step, 1]
+    far, near = v["after_slider"]
+    wanted = wanted * np.where(after, np.where(soon, near, far), 1)
     types, section = intensity.label_sections(z, kiai, section), section[step]
     # the map starts at its first note: the BPM of this section is the first timing point
     first = section[0]
@@ -185,14 +206,15 @@ def compose(x, grid, section, beats, controls=(None,) * 4, jump=None, contrast=N
     speed = slider_speeds(wanted, section, len(types), beats, usual["speed"] / SPEED)
     objects["length"] *= speed[section]
     notes[objects.note.astype(int), LENGTH] = objects.length
-    placed = placement.place(load_model(placement.PlacementModel, "placement"), [objects], [wanted], [cross_screen],
-                             [jump_bpm(notes[:, T])], [types[section]], seed=seed)[0]
+    placed = placement.place(load_model(placement.PlacementModel, "placement", v["weights"]), [objects], [wanted], [cross],
+                             [jump_bpm(notes[:, T]) * local / bpm], [types[section]], seed=seed,
+                             angles=v["angles"])[0]
     return SimpleNamespace(labels=labels, new_combos=new_combos, notes=notes, objects=objects, placed=placed, section=section,
-                           types=types, beats=beats, speed=speed, bpm=bpm, cross_screen=cross_screen, usual=usual)
+                           types=types, beats=beats, speed=speed, bpm=bpm, cross_screen=cross_screen, usual=usual, wanted=wanted)
 
 
 def make_map(song, audio_name, title, controls=(None,) * 4, jump=None, contrast=None, cross_screen=None, bpm=None,
-             offset=None, triplets=None, seed=0, artist="?"):
+             offset=None, triplets=None, seed=0, artist="?", model=LATEST):
     """Bytes of a song, its name inside the .osz, the title and artist -> (text of the .osu, summary of what was heard)."""
     x = audio.decode(song)
     energy = audio.band_energy(x, audio.FINE_HOP, 512)
@@ -201,11 +223,11 @@ def make_map(song, audio_name, title, controls=(None,) * 4, jump=None, contrast=
     if bpm:
         red_points = [(offset if offset is not None else audio.find_tempo(onsets)[1], 60000 / bpm)]
     measures, measure_section, beats = split_sections(red_points, min(audio.sound_end(x), len(x) / audio.SAMPLE_RATE * 1000 - audio.STEP_MAX))
-    in_three = audio.triplet_measures(onsets, measures, mostly_triplets) if triplets is None else np.full(len(measures), triplets)
+    in_three = audio.triplet_measures(onsets, measures, mostly_triplets, VERSIONS[model]["repeats"]) if triplets is None else np.full(len(measures), triplets)
     grid = audio.step_grid(measures, in_three)
     heard = (audio.step_audio(audio.normalize(energy), grid[:, 0], grid[:, 1]) * 24).round().clip(-127, 127)
     section = measure_section[np.searchsorted(measures[:, 0], grid[:, 0] + 1) - 1]
-    c = compose(rhythm.model_input(heard, grid), grid, section, beats, controls, jump, contrast, cross_screen, seed)
+    c = compose(rhythm.model_input(heard, grid), grid, section, beats, controls, jump, contrast, cross_screen, seed, model)
     starts, first = measures[np.unique(measure_section, return_index=True)[1], 0], c.section[0]
     starts[first] = first_point(measures, c.objects.t[0])
     points = timing_lines(c.beats, starts, c.speed, c.types)
@@ -233,11 +255,12 @@ def main():
     a.add_argument("--offset", type=float, help="time of a first beat, in ms (with --bpm)")
     a.add_argument("--triplets", action=argparse.BooleanOptionalAction, help="if 1/3 rhythms are not detected properly")
     a.add_argument("--seed", type=int, default=0, help="change it for another version of the map")
+    a.add_argument("--model", choices=list(VERSIONS), default=LATEST, help="version of the generator")
     a = a.parse_args()
     # a name never used before: osu! stores a map in a folder with its name, and replaces the one already there
-    name = f"{a.song.stem} {VERSION} {time.strftime('%d-%m %Hh%Mm%S')}"
+    name = f"{a.song.stem} {a.model} {time.strftime('%d-%m %Hh%Mm%S')}"
     text, summary = make_map(a.song.read_bytes(), "audio" + a.song.suffix, name, (a.density, a.sliders, a.bursts, a.combos),
-                             a.jumps, a.contrast, a.cross_screen, a.bpm, a.offset, a.triplets, a.seed)
+                             a.jumps, a.contrast, a.cross_screen, a.bpm, a.offset, a.triplets, a.seed, model=a.model)
     out = ROOT / "generated" / f"{name}.osz"
     out.parent.mkdir(exist_ok=True)
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:

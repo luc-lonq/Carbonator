@@ -244,16 +244,34 @@ def step_grid(measures, triplets):
     return g[g[:, 0] >= 0]
 
 
-def triplet_measures(onsets, measures, mostly):
+def repeats_in_thirds(onsets, measures):
+    """For each measure: does the onset strength repeat every third of a beat rather than every quarter or half?
+
+    Unlike the places of the onsets, this does not depend on where the beats start exactly."""
+    x, out = onsets.clip(0, 4), np.zeros(len(measures))
+    for k, (start, end, beat) in enumerate(measures):
+        s = x[int((start + DECODE_DELAY_MS) / 5):int((end + DECODE_DELAY_MS) / 5)]
+        if len(s) < 20:
+            continue
+        s = s - s.mean()
+        r = lambda lag: max(((s[:-l] * s[l:]).mean() for l in range(int(lag / 5) - 1, int(lag / 5) + 3) if 0 < l < len(s)), default=0)
+        out[k] = ((r(beat / 3) + r(2 * beat / 3)) / 2 - max((r(beat / 4) + r(3 * beat / 4)) / 2, r(beat / 2))) / ((s * s).mean() + 1e-6)
+    return out
+
+
+def triplet_measures(onsets, measures, mostly, repeats=True):
     """For each measure: do the onsets fall on thirds of a beat rather than quarters?
 
-    An unclear measure follows its neighbours, or the rest of the song. mostly: the song is mostly in triplets."""
-    wide = np.maximum(np.maximum(onsets, np.append(onsets[1:], 0)), np.append(0, onsets[:-1])).clip(-1, 4)
-    column = lambda place: np.round((measures[:, :1] + (np.arange(4) + place) * measures[:, 2:] + DECODE_DELAY_MS) / 5).astype(int).clip(0, len(onsets) - 1)
-    strength = lambda place: wide[column(place)].mean(1)
-    evidence = (strength(1 / 3) + strength(2 / 3)) / 2 - np.maximum((strength(1 / 4) + strength(3 / 4)) / 2, strength(1 / 2))
-    # tuned on 800 songs: 99.9 % of 1/4 measures kept, and 3 out of 4 passages in 1/4 found inside a triplet song
-    evidence, cost = evidence.clip(-1.5, 1.5) + (0.4 if mostly else -0.4), 1.5
+    An unclear measure follows its neighbours, or the rest of the song. mostly: the song is mostly in triplets.
+    repeats: in a song mostly in 1/4, judge by repeats_in_thirds (False: by the places of the onsets, as in v0.1)."""
+    if mostly or not repeats:   # tuned on 800 songs: 99.9 % of 1/4 measures kept, and 3 out of 4 passages in 1/4 found inside a triplet song
+        wide = np.maximum(np.maximum(onsets, np.append(onsets[1:], 0)), np.append(0, onsets[:-1])).clip(-1, 4)
+        column = lambda place: np.round((measures[:, :1] + (np.arange(4) + place) * measures[:, 2:] + DECODE_DELAY_MS) / 5).astype(int).clip(0, len(onsets) - 1)
+        strength = lambda place: wide[column(place)].mean(1)
+        evidence = (strength(1 / 3) + strength(2 / 3)) / 2 - np.maximum((strength(1 / 4) + strength(3 / 4)) / 2, strength(1 / 2))
+        evidence, cost = evidence.clip(-1.5, 1.5) + (0.4 if mostly else -0.4), 1.5
+    else:   # tuned on 766 songs in 1/4: 99.8 % of their measures kept, a quarter of their measures in 1/3 found
+        evidence, cost = repeats_in_thirds(onsets, measures).clip(-0.3, 0.3) - 0.03, 0.2
     quarter, third, back = 0.0, 0.0, []
     for x in evidence:
         back.append((third - cost > quarter, third >= quarter - cost))

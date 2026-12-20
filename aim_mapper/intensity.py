@@ -34,12 +34,13 @@ def listen(model, x):
     return z[:, 0].numpy(), z[:, 1].sigmoid().numpy()
 
 
-def to_jump_sizes(z, level=LEVEL, spread=SPREAD):
+def to_jump_sizes(z, profile=PROFILE):
     """Wanted jump size (px) for each note, from the intensity z of these notes.
+    profile: jump size at each of the RANKS, the same for all notes or one row per note.
 
     Only the ranking matters: even in a calm song, the least calm passage gets the biggest jumps."""
     rank = z.argsort().argsort() / max(len(z) - 1, 1)
-    return level + spread * (np.interp(rank, RANKS, PROFILE) - LEVEL) / SPREAD
+    return np.array([np.interp(r, RANKS, p) for r, p in zip(rank, np.broadcast_to(profile, (len(z), len(RANKS))))])
 
 
 def label_sections(z, kiai, section):

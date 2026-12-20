@@ -97,21 +97,6 @@ song ─► grid┤                                                          ├
 
 `generate.py` puts everything together. `make_map(song_bytes, ...)` returns the text of the `.osu` file, and `compose(...)` runs the three models on a grid.
 
-## Results (v0.10)
-
-`python -m aim_mapper.evaluate` maps 49 songs the models never heard, and compares them with the maps of real mappers.
-
-| | Mappers | Generated |
-|---|---|---|
-| Notes per second | 5.3 | 5.8 |
-| Average jump | 338 px | 350 px |
-| Slider share | 21 % | 20 % |
-| New combos on the same notes as the mapper (F1) | 0.75 between two mappers | 0.64 (metronome: 0.52) |
-| Jumps grow at the same moments as the mapper's (correlation) | 0.68 between two mappers | 0.59 |
-| Classifier telling generated maps from real ones (AUC, 0.5 = cannot tell) | 0.51 between mappers | 0.80 |
-
-Known weaknesses: too few sliders on slow songs, jumps too regular, calm parts too busy, maps that look alike from one song to the next.
-
 ## Train
 
 The maps come from [CARBONE'S AIM COLLECTION](https://osucollector.com/collections/21770/CARBONE'S-AIM-COLLECTION), which Carbone extended and adjusted for this project:.

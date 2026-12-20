@@ -2,9 +2,10 @@ import io
 import wave
 
 import numpy as np
+import pytest
 
 from aim_mapper import rhythm
-from aim_mapper.generate import first_point, make_map, timing_lines, to_notes
+from aim_mapper.generate import VERSIONS, first_point, make_map, timing_lines, to_notes
 from aim_mapper.objects import COMBO, IS_SLIDER
 from aim_mapper.osu_file import section
 
@@ -34,14 +35,15 @@ def beat_wav():
     return out.getvalue()
 
 
-def test_make_map():
+@pytest.mark.parametrize("model", VERSIONS)
+def test_make_map(model):
     """The whole chain with the real models."""
     wav = beat_wav()
-    text, summary = make_map(wav, "audio.wav", "test")
+    text, summary = make_map(wav, "audio.wav", "test", model=model)
     assert summary.startswith("BPM: 180.0")
     objects = np.array([[float(v) for v in l.split(",")[:4]] for l in section(text, "HitObjects")])
     assert len(objects) > 50 and (np.diff(objects[:, 2]) > 0).all() and int(objects[0, 3]) & 4
     assert (objects[:, 0] >= 0).all() and (objects[:, 0] <= 512).all() and (objects[:, 1] >= 0).all() and (objects[:, 1] <= 384).all()
     points = [l.split(",") for l in section(text, "TimingPoints")]
     assert points[0][6] == "1" and all(float(a[0]) < float(b[0]) for a, b in zip(points, points[1:]))
-    assert text == make_map(wav, "audio.wav", "test")[0]   # same seed, same map
+    assert text == make_map(wav, "audio.wav", "test", model=model)[0]   # same seed, same map

@@ -73,3 +73,4 @@ def test_palette():
     p.remember(8, 9, 1, False)   # a slightly curved slider, 11 degrees from the vertical
     assert possible(3, False) == [STRAIGHT] and possible(0, False) == [4, STRAIGHT]   # kiai takes the other shape, and the curve is fixed
     assert TEMPLATE[p.restrict(l, 1, False).argmax()] == 4 and np.flatnonzero(p.directions() == 1).tolist() == [1, 7, 9, 15, 17, 23, 25, 31]
+    assert np.flatnonzero(Palette(0).directions() == 1).tolist() == [0, 8, 16, 24]   # an angle given from the start (v0.1.1)

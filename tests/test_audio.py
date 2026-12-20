@@ -44,6 +44,15 @@ def test_quarters_inside_triplets():
     assert (~triplet_measures(onsets, measures, True)).sum() == 16   # at 120 BPM, a measure of the grid lasts 2 beats
 
 
+def test_triplets_inside_quarters():
+    """228 BPM in 1/4, except 16 beats in 1/3 in the middle."""
+    parts = np.r_[np.full(160, 4), np.full(16, 3), np.full(160, 4)]
+    t = 0.4 + np.concatenate([(k + np.arange(p) / p) * 60 / 228 for k, p in enumerate(parts)])
+    onsets = metronome(t, np.concatenate([np.arange(p) == 0 for p in parts]))
+    found = triplet_measures(onsets, split_measures([(400 - DECODE_DELAY_MS, 60000 / 228)], t[-1] * 1000), False)
+    assert found.sum() == 4 and found[41:45].all()   # the first measure starts before 0.4 s
+
+
 def test_grid():
     assert [fold_step(60000 / bpm / 4) for bpm in (150, 160, 240)] == [50, 93.75, 62.5]   # 2 steps: 1/4 at 150 BPM, 1/2 at 160
     g = step_grid(split_measures([(100, 400), (1700, 300)], 4100), [False, False, True, False])   # 150 BPM, then 200 BPM with a triplet measure

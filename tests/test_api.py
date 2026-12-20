@@ -119,7 +119,7 @@ def test_generate_list_download(player):
 def fake_make_map(monkeypatch):
     """make_map without the models; returns the seeds it was given."""
     seeds = []
-    monkeypatch.setattr(maps, "make_map", lambda *a, artist: seeds.append(a[10]) or ("[HitObjects]\n256,192,1000,1,0\n", "summary"))
+    monkeypatch.setattr(maps, "make_map", lambda *a, artist, model: seeds.append(a[10]) or ("[HitObjects]\n256,192,1000,1,0\n", "summary"))
     return seeds
 
 

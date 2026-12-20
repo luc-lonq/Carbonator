@@ -12,7 +12,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 
-from ..generate import make_map
+from ..generate import VERSIONS, make_map
 from ..osu_file import section
 from .auth import current_user, logged_in
 from .db import MAPS, db, now, storage
@@ -21,7 +21,7 @@ from .difficulty import stars
 MAX_BYTES = 20 * 1024 * 1024
 MAX_VERSIONS = 5
 PAGE = 10   # generations per page of the list
-MODELS = ["v0.1"]
+MODELS = list(VERSIONS)
 GENERATING = threading.Lock()
 
 router = APIRouter(prefix="/api/maps")
@@ -90,7 +90,7 @@ def create_maps(
     try:
         with GENERATING:
             made = [(s, *make_map(data, "audio" + suffix, title, (density, sliders, bursts, combos), jumps, contrast, cross_screen,
-                                  bpm, offset, triplets, s, artist=artist)) for s in seeds]
+                                  bpm, offset, triplets, s, artist=artist, model=model)) for s in seeds]
     except subprocess.CalledProcessError:
         raise HTTPException(415, "ffmpeg could not read this song")
     written, generation = [], uuid.uuid4().hex   # the maps of one generation are shown together

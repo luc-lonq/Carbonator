@@ -19,6 +19,7 @@ CIRCLE_PX, VISIBLE_MS = 72, 600   # a circle is 73 px wide at CS 4, and stays on
 THEME = 20                # within a section, the chosen slider shape is 20 times more likely
 CURVES, SPECIALS = (4, 5), range(13, 21)   # templates of the slight curves (45 and 25 degrees) and of the shapes with several points
 OFF_ANGLE = 0.01          # weight of a slider without the angle of the map: only if the others leave the playfield
+MAP_ANGLES = [0, 0.881, 0.087, 0.028, 0.004]   # main slider angle of 1378 dataset maps (0 to 4, see axis_angle), never 0
 SLOW_MS, REGULAR = 160, 2   # between two notes further apart than this, the gesture prefers to keep the same angle; how strongly
 LONG_PX = 150             # a longer slider may also take the special shape of the map
 CENTRES = np.column_stack([np.arange(NO_CELL) % COLUMNS, np.arange(NO_CELL) // COLUMNS]) * CELL + CELL / 2
@@ -256,9 +257,10 @@ def axis_angle(d):
 class Palette:
     """The sliders of a map: the straight one, one slight curve, one special shape for the long ones, and a single angle with the axes.
 
-    The first slider of each sort picks it, and it is kept for the whole map. Within a section, one of the shapes dominates."""
-    def __init__(self):
-        self.curve, self.special, self.angle, self.themes = None, None, None, {}
+    The first slider of each sort picks its shape, and it is kept for the whole map. Within a section, one of the shapes dominates.
+    angle: the angle of every slider with the axes, 0 to 4 (see axis_angle); None: the first slider picks it (v0.1)."""
+    def __init__(self, angle=None):
+        self.curve, self.special, self.angle, self.themes = None, None, angle, {}
 
     def restrict(self, l, section, long):
         """The scores l of the shapes, limited to the palette. section: type of section."""
@@ -288,11 +290,12 @@ class Palette:
 
 
 @torch.no_grad()
-def place(model, maps, intensities, cross_screen, bpm, sections=None, temperature=0.8, seed=0):
+def place(model, maps, intensities, cross_screen, bpm, sections=None, temperature=0.8, seed=0, angles=MAP_ANGLES):
     """Returns (x, y, form, path) per object. maps: one table of objects per map.
 
-    intensities: wanted jump size per object; cross_screen: one bool per map; bpm: jump BPM per map; sections: type of section per object,
-    the map then keeps the same slider shapes and the same slider angle (see Palette)."""
+    intensities: wanted jump size per object; cross_screen: one bool per map or per object; bpm: jump BPM per map or per object;
+    sections: type of section per object, the map then keeps the same slider shapes and the same slider angle (see Palette);
+    angles: how likely each slider angle is (None: the first slider picks it, as in v0.1)."""
     device = model.norm.weight.device
     torch.manual_seed(seed)
     rng = np.random.default_rng(seed)
@@ -307,7 +310,7 @@ def place(model, maps, intensities, cross_screen, bpm, sections=None, temperatur
     p, s = np.full((len(maps), HISTORY + 1), NO_CELL), np.full((len(maps), MEMORIES, 2), -1)
     placed, jumps, next_xy, caches = [[] for _ in maps], [[] for _ in maps], [None] * len(maps), [[] for _ in model.blocks]
     start, end = ([o[c].to_numpy("f8") for o in maps] for c in ("t", "end_t"))
-    headings, turns, palettes, last_xy = np.full(len(maps), np.nan), np.full(len(maps), np.nan), [Palette() for _ in maps], None
+    headings, turns, palettes, last_xy = np.full(len(maps), np.nan), np.full(len(maps), np.nan), [Palette(None if angles is None else rng.choice(5, p=angles)) for _ in maps], None
     for k in range(n_max):
         h = model.read(t[:, [k]], *(torch.from_numpy(x).to(device)[:, None] for x in (p, s)), caches, k)[:, 0]
         came_from = torch.from_numpy(p[:, HISTORY]).to(device)
