@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react";
+
 // The settings chosen for a generation; the seed is shown per map.
 function settingsText({ seed, ...settings }) {
   const text = Object.entries(settings)
@@ -6,7 +8,7 @@ function settingsText({ seed, ...settings }) {
   return text || "auto";
 }
 
-// The maps grouped by generation, the latest first; in a generation, in the order they were made.
+// The maps of a page grouped by generation, in the order the API gives them.
 // Maps made before generations existed are each alone.
 function generations(maps) {
   const groups = new Map();
@@ -25,13 +27,42 @@ export function starsText(maps) {
   return low === high ? `${low.toFixed(2)}★` : `${low.toFixed(2)}–${high.toFixed(2)}★`;
 }
 
-export default function MapList({ maps, error, onPreview }) {
+// One page of the maps, from the API; refresh changes when maps were made, which brings back the first page.
+export default function MapList({ refresh, onPreview }) {
+  const [query, setQuery] = useState("");
+  const [page, setPage] = useState(1);
+  const [list, setList] = useState(null); // {maps, page, pages}, null until the first answer
+  const [error, setError] = useState(null);
+
+  useEffect(() => setPage(1), [refresh]);
+  useEffect(() => {
+    let stale = false; // an answer to an older search or page, arriving late, is dropped
+    // while typing, one request once the typing stops
+    const wait = setTimeout(() => {
+      fetch(`/api/maps?${new URLSearchParams({ q: query, page })}`)
+        .then((r) => r.json())
+        .then((l) => stale || (setList(l), setError(null)))
+        .catch(() => stale || setError("cannot reach the API"));
+    }, 200);
+    return () => {
+      stale = true;
+      clearTimeout(wait);
+    };
+  }, [query, page, refresh]);
+
+  const found = generations(list?.maps ?? []);
   return (
     <section>
-      <h2 className="text-xl font-semibold mb-2">Maps</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+        <h2 className="text-xl font-semibold">Maps</h2>
+        {list && (found.length > 0 || query) && (
+          <input type="search" className="input input-sm w-64" placeholder="Search a title or an artist" aria-label="Search a title or an artist"
+            value={query} onChange={(e) => { setQuery(e.target.value); setPage(1); }} />
+        )}
+      </div>
       {error && <div role="alert" className="alert alert-error">{error}</div>}
-      {!error && maps.length === 0 && <p className="opacity-70">No map yet.</p>}
-      {maps.length > 0 && (
+      {!error && list && found.length === 0 && <p className="opacity-70">{query ? `No map matches "${query}".` : "No map yet."}</p>}
+      {found.length > 0 && (
         <div className="overflow-x-auto">
           <table className="table">
             <thead>
@@ -48,7 +79,7 @@ export default function MapList({ maps, error, onPreview }) {
               </tr>
             </thead>
             <tbody>
-              {generations(maps).map((g) => (
+              {found.map((g) => (
                 <tr key={g[0].id}>
                   <td>{g[0].title}</td>
                   <td>{g[0].artist}</td>
@@ -78,6 +109,13 @@ export default function MapList({ maps, error, onPreview }) {
               ))}
             </tbody>
           </table>
+          {list.pages > 1 && (
+            <div className="flex items-center justify-center gap-3 mt-3">
+              <button className="btn btn-sm" disabled={list.page <= 1} onClick={() => setPage(list.page - 1)}>Previous</button>
+              <span className="text-sm tabular-nums">Page {list.page} of {list.pages}</span>
+              <button className="btn btn-sm" disabled={list.page >= list.pages} onClick={() => setPage(list.page + 1)}>Next</button>
+            </div>
+          )}
         </div>
       )}
     </section>

@@ -28,6 +28,8 @@ def storage():
 def db():
     con = sqlite3.connect(storage() / "maps.db")
     con.row_factory = sqlite3.Row
+    # case-insensitive search beyond ASCII, which SQLite's own lower() and LIKE stop at
+    con.create_function("fold", 1, str.casefold, deterministic=True)
     con.executescript(SCHEMA)
     # columns added since the first version: the maps made before have none (no user, generated alone)
     columns = {r["name"] for r in con.execute("PRAGMA table_info(maps)")}
